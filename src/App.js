@@ -1233,11 +1233,11 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
   const chartProjectionData = overlayResult?.summary && overlayElapsed!==null ? displayProjectionData.map(d=>{
     const historicalYear=overlayElapsed+d.year;
     const prior=historicalAt(overlayResult.summary.projectionData,historicalYear);
-    // Old forecast is nominal at its original date. Rebase to review-date
-    // currency before comparing with new actual values and later projections.
-    const historicRate=(selectedOverlay.data.inflationRate??2)/100;
-    const comparable=prior===null ? null : prior/Math.pow(1+historicRate,overlayElapsed);
-    return {...d,'Previous Plan':comparable===null ? null : Math.round(comparable/(showTodaysDollars?Math.pow(1+inflationRate/100,d.year):1))};
+    // Both historical forecast and the current portfolio are nominal NZD at
+    // the same calendar date. Do NOT deflate the historical forecast back to
+    // its original review date; that would misstate the progress comparison.
+    // If showing today's dollars, discount both lines from this review date.
+    return {...d,'Previous Plan':prior===null ? null : Math.round(prior/(showTodaysDollars?Math.pow(1+inflationRate/100,d.year):1))};
   }) : displayProjectionData;
 
   // Drawdown chart data — built from the (possibly deflated) display projection so the
@@ -3206,7 +3206,7 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
           {reviewNotice && <p role="status" className="text-sm bg-amber-50 text-amber-900 p-3 rounded mb-3">{reviewNotice}</p>}
           {selectedOverlay && !overlayIdentityMatches && <p role="alert" className="text-sm text-amber-800 mb-3">The saved scenario belongs to a different client or household. Select a matching client to overlay.</p>}
           {overlayResult?.error && <p role="alert" className="text-sm text-amber-800 mb-3">Saved plan could not be projected: {overlayResult.error}</p>}
-          {overlayResult?.summary && overlayElapsed!==null && <p className="text-xs text-slate-600 mb-3">Dashed orange: {overlayResult.name}, forecast dated {overlayResult.sourceDate}. Comparing to review dated {reviewDate}; original expected balances are interpolated by elapsed calendar time and expressed at the new review date. The blue/dark line uses the updated balances. Differences may include deposits, withdrawals, fees and market returns; they are not a performance attribution.</p>}
+          {overlayResult?.summary && overlayElapsed!==null && <p className="text-xs text-slate-600 mb-3">Dashed orange: {overlayResult.name}, forecast dated {overlayResult.sourceDate}. Comparing to review dated {reviewDate}; original expected balances are interpolated to the same calendar dates as the new review. The blue/dark line uses the updated balances. Differences may include deposits, withdrawals, fees and market returns; they are not a performance attribution.</p>}
           {/* Display & stress-test toggles */}
           <div className="no-print flex flex-wrap gap-3 mb-4">
             <label className="flex items-center gap-2 cursor-pointer text-sm bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
