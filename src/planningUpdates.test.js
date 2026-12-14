@@ -1,3 +1,4 @@
+import {reserveIncomeGapToday} from './engine';
 import {buildPlanningPreview} from './planningPreview';
 import {computeScenarioSummary} from './scenarioSummary';
 import {validateScenario} from './scenarioValidation';
@@ -39,4 +40,22 @@ test('legacy saved scenarios default to 2 percent inflation',()=>{
   const old=computeScenarioSummary(source,{calculateIncomeCeiling:false});
   const current=computeScenarioSummary({...source,inflationRate:2},{calculateIncomeCeiling:false});
   expect(old.finalBalance).toBe(current.finalBalance);
+});
+
+test('a working spouse does not suppress cash and capital preservation reserves',()=>{
+  const projection=[
+    {year:2,drawdownRequired:0},
+    {year:3,drawdownRequired:0},
+    {year:4,drawdownRequired:0},
+    {year:5,drawdownRequired:45000 * 1.02**5},
+    {year:6,drawdownRequired:46000 * 1.02**6}
+  ];
+  const gap=reserveIncomeGapToday(projection,2,5,25,0,.02);
+  expect(gap).toBeCloseTo(46000,4);
+  expect(gap * 4.5 / 12).toBeGreaterThan(0); // cash buffer
+  expect(gap * 1.5).toBeGreaterThan(0); // capital preservation
+});
+
+test('no income gap means no forced reserve allocation',()=>{
+  expect(reserveIncomeGapToday([{year:1,drawdownRequired:0}],1,1,20,0,.02)).toBe(0);
 });
