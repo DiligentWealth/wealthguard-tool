@@ -24,7 +24,6 @@ export { computeScenarioSummary } from './scenarioSummary';
 // CONSTANTS
 // =============================================================================
 
-const INFLATION_RATE = 0.02;
 
 // Default annual volatility (standard deviation, %) for the market-exposed buckets.
 // Cash & Capital Preservation are contractual and carry no volatility.
@@ -646,7 +645,7 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
       // True when the client and partner reach 65 in different years (i.e. different ages today)
       ageGap: isJoint && clientAge !== partnerAge
     };
-  }, [clientAge, partnerAge, isJoint, useGrossSuper, livingSituation, clientSuperIneligible, partnerSuperIneligible, inflateSuper]);
+  }, [clientAge, partnerAge, isJoint, useGrossSuper, livingSituation, clientSuperIneligible, partnerSuperIneligible, inflateSuper, inflationRate]);
 
   // --- Simulation ---
   const lockedKiwiSaver = useMemo(() => makeKiwiSaverPools(currentInvestments, clientAge, partnerAge, isJoint,
