@@ -9,7 +9,7 @@ import {
   PieChart, Pie, Cell, ComposedChart, Area, BarChart, Bar
 } from 'recharts';
 import { Download, Save, FolderOpen, Trash2, Plus, X, Sparkles, AlertTriangle, Dices, FileDown, FileUp, GitCompare } from 'lucide-react';
-import { SUPER_RATES_NET_M, SUPER_RATES_GROSS } from './scenarioSummary';
+import { SUPER_RATES_NET_M, SUPER_RATES_GROSS, computeScenarioSummary } from './scenarioSummary';
 import { QUARTERLY_RULES_TEXT } from './quarterlyRules';
 import { buildComparison } from './comparison';
 import { HORIZONS, brandAsset } from './brand';
@@ -798,7 +798,7 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
     // Inflate today's required income to the first year of retirement
     // Use the largest income gap in the first ten retirement years, including
     // the point when the second person stops working.
-    const firstTenYears = projectionData.filter(d=>d.year>=yearsUntilRetirement && d.year<yearsUntilRetirement+Math.min(projectionYears,10));
+    const firstTenYears = projectionData.filter(d=>d.year>=yearsUntilRetirement && (d.year<yearsUntilRetirement+Math.min(projectionYears,10) || d.year===yearsUntilFullRetirement));
     const peakIncomeGapToday = Math.max(firstYearDrawdown, ...firstTenYears.map(d=>(d.drawdownRequired||0)/Math.pow(1+inflationRate/100,d.year)));
     const expensesAtRetirement = (cashflowMode === 'quarterly' ? peakIncomeGapToday : annualIncome) * Math.pow(1+inflationRate/100,yearsUntilRetirement);
     const cashAmt = expensesAtRetirement * (recSettings.cashMonths / 12);
