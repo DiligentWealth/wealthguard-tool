@@ -28,6 +28,7 @@ export function validateScenario(s) {
   for (const k of money) if (s[k]!=null) numeric(s[k],k);
   for (const k of ['clientAge','partnerAge','retirementAge','partnerRetirementAge']) if (s[k]!=null) numeric(s[k],k,0,120,true);
   if (s.projectionYears!=null) numeric(s.projectionYears,'projectionYears',1,120,true);
+  if (s.inflationRate!=null) numeric(s.inflationRate,'inflationRate',0,20);
   for (const k of ['allocations','accumulationAllocations','returns','accumulationReturns','recSettings','volatilities','mcSettings','giftingThresholds']) {
     if (s[k]!=null) {
       if (typeof s[k]!=='object' || Array.isArray(s[k])) throw new Error('Invalid '+k+'.');
