@@ -617,7 +617,7 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
 
   // Super at age 65 — shown separately per person if joint with different ages.
   // Each figure is the household's annual super entitlement when THAT person reaches 65,
-  // inflated from today at 2% p.a.
+  // inflated from today at the scenario's inflation assumption
   const superAt65Details = useMemo(() => {
     const rates = useGrossSuper ? SUPER_RATES_GROSS : SUPER_RATES_NET_M;
     const yearsToClient65  = Math.max(0, 65 - clientAge);
@@ -1548,7 +1548,7 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
               <option value="annual">Annual Income Model</option>
             </select>
           </label><button type="button" aria-expanded={showCalculationDetails} aria-controls="calculation-details" onClick={()=>setShowCalculationDetails(v=>!v)} className="text-xs text-slate-600 underline">{showCalculationDetails?'Hide planning basis':'Show planning basis'}</button></div>
-          <div id="calculation-details" hidden={!showCalculationDetails} className="mt-3"><p><strong>Planning basis:</strong> Income and care costs are entered in today's NZD and inflated from today at 2% p.a. Returns must be net of all fund, platform and advice fees and investment tax. {cashflowMode === 'quarterly' ? 'Retirement spending is paid monthly, with quarterly Cash Savings transfers. Contributions and one-off payments remain at the start of their selected model year. Annual returns are converted to effective monthly rates; annual simulated market paths are smoothed within each year.' : 'The projection uses annual steps: contributions and one-off deposits or withdrawals are applied at the start of the selected year, followed by investment returns and then regular retirement spending.'}</p>
+          <div id="calculation-details" hidden={!showCalculationDetails} className="mt-3"><p><strong>Planning basis:</strong> Income and care costs are entered in today's NZD and inflated from today at {inflationRate}% p.a. Returns must be net of all fund, platform and advice fees and investment tax. {cashflowMode === 'quarterly' ? 'Retirement spending is paid monthly, with quarterly Cash Savings transfers. Contributions and one-off payments remain at the start of their selected model year. Annual returns are converted to effective monthly rates; annual simulated market paths are smoothed within each year.' : 'The projection uses annual steps: contributions and one-off deposits or withdrawals are applied at the start of the selected year, followed by investment returns and then regular retirement spending.'}</p>
           <p className="mt-2">KiwiSaver stays locked until each person's age 65 and uses the accumulation strategy until then. Household retirement spending starts when the first person retires. Enter net working income available for household spending to offset the drawdown until that person also retires; blank amounts mean no wage offset. Cash and term-deposit returns are fixed assumptions, not guarantees.</p>
           {cashflowMode === 'quarterly' ? <p className="mt-2">{QUARTERLY_RULES_TEXT}</p> : <p className="mt-2"><strong>Bucket replenishment:</strong> Quarterly Cash Savings top-ups in the strategy are approximated by one annual refill in this projection. After regular spending, Cash Savings is refilled from Income Generator first, then the growth buckets if needed. Income Generator is then topped up towards its initial retirement target from Steady Growth and Strategic Long Term Growth, using their available balances rather than only that year's gains. These top-ups are skipped in modelled down years.</p> }
           </div>
@@ -1674,7 +1674,7 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
               </label>
               <label className="flex items-center gap-2 cursor-pointer">
                 <input type="checkbox" checked={inflateSuper} onChange={(e) => setInflateSuper(e.target.checked)}/>
-                Inflate super at CPI (2% p.a.)
+                Inflate super at the scenario rate ({inflationRate}% p.a.)
               </label>
               <span className="text-slate-500 text-xs">
                 Rates effective 1 April 2026 • {useGrossSuper ? 'Gross' : 'Net (M tax code)'}
@@ -2622,7 +2622,7 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
                 </div>
                 <p className="text-xs text-slate-500 mt-2">
                   {yearsUntilRetirement > 0 ? (
-                    <>At retirement (with 2% CPI): Cash ≈ ${((cashflowMode === 'quarterly' ? firstYearDrawdown : annualIncome) * Math.pow(1.02, yearsUntilRetirement) * recSettings.cashMonths / 12).toLocaleString(undefined, {maximumFractionDigits: 0})} • TD ≈ ${((cashflowMode === 'quarterly' ? firstYearDrawdown : annualIncome) * Math.pow(1.02, yearsUntilRetirement) * recSettings.tdYears).toLocaleString(undefined, {maximumFractionDigits: 0})}</>
+                    <>At retirement (with {inflationRate}% inflation, using the peak near-term retirement income gap): Cash ≈ ${(Math.max(firstYearDrawdown, ...projectionData.filter(d=>d.year>=yearsUntilRetirement && (d.year<yearsUntilRetirement+Math.min(projectionYears,10) || d.year===yearsUntilFullRetirement)).map(d=>(d.drawdownRequired||0)/Math.pow(1+inflationRate/100,d.year))) * Math.pow(1+inflationRate/100, yearsUntilRetirement) * recSettings.cashMonths / 12).toLocaleString(undefined, {maximumFractionDigits: 0})} • TD ≈ ${(Math.max(firstYearDrawdown, ...projectionData.filter(d=>d.year>=yearsUntilRetirement && (d.year<yearsUntilRetirement+Math.min(projectionYears,10) || d.year===yearsUntilFullRetirement)).map(d=>(d.drawdownRequired||0)/Math.pow(1+inflationRate/100,d.year))) * Math.pow(1+inflationRate/100, yearsUntilRetirement) * recSettings.tdYears).toLocaleString(undefined, {maximumFractionDigits: 0})}</>
                   ) : (
                     <>Cash ≈ ${((cashflowMode === 'quarterly' ? firstYearDrawdown : annualIncome) * recSettings.cashMonths / 12).toLocaleString(undefined, {maximumFractionDigits: 0})} • TD ≈ ${((cashflowMode === 'quarterly' ? firstYearDrawdown : annualIncome) * recSettings.tdYears).toLocaleString(undefined, {maximumFractionDigits: 0})}</>
                   )}
@@ -3263,7 +3263,7 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
             </LineChart>
           </PrintableChart>
           <p className="text-xs mt-3 text-slate-500 no-print">
-            Required = income gap needed each year. Annual = what the portfolio was actually able to provide (capped if funds run out). Both income and super inflate at 2% p.a.
+            Required = income gap needed each year. Annual = what the portfolio was actually able to provide (capped if funds run out). Income and enabled NZ Super inflation use the scenario rate of {inflationRate}% p.a.
           </p>
         </div>
 
