@@ -16,7 +16,7 @@ import { HORIZONS, brandAsset } from './brand';
 import { buildReportHTML, loadReportAssets } from './report';
 import { validateScenario } from './scenarioValidation';
 import { supabase, storageMode } from './supabaseClient';
-import { runSimulation, runMonteCarlo, normaliseAllocations, isPlanFunded, solveMaxIncome, makeKiwiSaverPools, annualKiwiSaver, retirementTimeline } from './engine';
+import { runSimulation, runMonteCarlo, normaliseAllocations, isPlanFunded, solveMaxIncome, reserveIncomeGapToday, makeKiwiSaverPools, annualKiwiSaver, retirementTimeline } from './engine';
 
 export { computeScenarioSummary } from './scenarioSummary';
 
@@ -692,6 +692,7 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
   const firstYearSuperToday = inflateSuper ? superAtRetirement : superAtRetirement / Math.pow(1+inflationRate/100, yearsUntilRetirement);
   const firstYearOtherIncomeToday = otherIncomeForYear(simulationParams,yearsUntilRetirement,inflationRate/100) / Math.pow(1+inflationRate/100,yearsUntilRetirement);
   const firstYearDrawdown = Math.max(0, annualIncome - firstYearWorkingIncome - firstYearSuperToday - firstYearOtherIncomeToday);
+  const safetyBucketIncomeGap = reserveIncomeGapToday(projectionData,yearsUntilRetirement,yearsUntilFullRetirement,projectionYears,firstYearDrawdown,inflationRate/100);
   const maxSustainableDrawdown = Math.max(0, maxSustainableIncome - firstYearWorkingIncome - firstYearSuperToday - firstYearOtherIncomeToday);
 
   // Keep the range anchored to the adviser-entered amount, not slider changes.
@@ -797,9 +798,7 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
     // Inflate today's required income to the first year of retirement
     // Use the largest income gap in the first ten retirement years, including
     // the point when the second person stops working.
-    const firstTenYears = projectionData.filter(d=>d.year>=yearsUntilRetirement && (d.year<yearsUntilRetirement+Math.min(projectionYears,10) || d.year===yearsUntilFullRetirement));
-    const peakIncomeGapToday = Math.max(firstYearDrawdown, ...firstTenYears.map(d=>(d.drawdownRequired||0)/Math.pow(1+inflationRate/100,d.year)));
-    const expensesAtRetirement = (cashflowMode === 'quarterly' ? peakIncomeGapToday : annualIncome) * Math.pow(1+inflationRate/100,yearsUntilRetirement);
+    const expensesAtRetirement = (cashflowMode === 'quarterly' ? safetyBucketIncomeGap : annualIncome) * Math.pow(1+inflationRate/100,yearsUntilRetirement);
     const cashAmt = expensesAtRetirement * (recSettings.cashMonths / 12);
     const tdAmt   = expensesAtRetirement * recSettings.tdYears;
 
@@ -2621,9 +2620,9 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
                 </div>
                 <p className="text-xs text-slate-500 mt-2">
                   {yearsUntilRetirement > 0 ? (
-                    <>At retirement (with {inflationRate}% inflation, using the peak near-term retirement income gap): Cash ≈ ${(Math.max(firstYearDrawdown, ...projectionData.filter(d=>d.year>=yearsUntilRetirement && (d.year<yearsUntilRetirement+Math.min(projectionYears,10) || d.year===yearsUntilFullRetirement)).map(d=>(d.drawdownRequired||0)/Math.pow(1+inflationRate/100,d.year))) * Math.pow(1+inflationRate/100, yearsUntilRetirement) * recSettings.cashMonths / 12).toLocaleString(undefined, {maximumFractionDigits: 0})} • TD ≈ ${(Math.max(firstYearDrawdown, ...projectionData.filter(d=>d.year>=yearsUntilRetirement && (d.year<yearsUntilRetirement+Math.min(projectionYears,10) || d.year===yearsUntilFullRetirement)).map(d=>(d.drawdownRequired||0)/Math.pow(1+inflationRate/100,d.year))) * Math.pow(1+inflationRate/100, yearsUntilRetirement) * recSettings.tdYears).toLocaleString(undefined, {maximumFractionDigits: 0})}</>
+                    <>At retirement (with {inflationRate}% inflation, using the peak near-term retirement income gap): Cash ≈ ${(safetyBucketIncomeGap * Math.pow(1+inflationRate/100, yearsUntilRetirement) * recSettings.cashMonths / 12).toLocaleString(undefined, {maximumFractionDigits: 0})} • TD ≈ ${(safetyBucketIncomeGap * Math.pow(1+inflationRate/100, yearsUntilRetirement) * recSettings.tdYears).toLocaleString(undefined, {maximumFractionDigits: 0})}</>
                   ) : (
-                    <>Cash ≈ ${((cashflowMode === 'quarterly' ? firstYearDrawdown : annualIncome) * recSettings.cashMonths / 12).toLocaleString(undefined, {maximumFractionDigits: 0})} • TD ≈ ${((cashflowMode === 'quarterly' ? firstYearDrawdown : annualIncome) * recSettings.tdYears).toLocaleString(undefined, {maximumFractionDigits: 0})}</>
+                    <>Cash ≈ ${((cashflowMode === 'quarterly' ? safetyBucketIncomeGap : annualIncome) * recSettings.cashMonths / 12).toLocaleString(undefined, {maximumFractionDigits: 0})} • TD ≈ ${((cashflowMode === 'quarterly' ? safetyBucketIncomeGap : annualIncome) * recSettings.tdYears).toLocaleString(undefined, {maximumFractionDigits: 0})}</>
                   )}
                 </p>
               </div>
