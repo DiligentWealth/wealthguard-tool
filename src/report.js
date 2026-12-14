@@ -113,12 +113,12 @@ export function buildReportHTML(p,assets,options={}){
   }
   const assumptions=[
     ['Calculation mode',s.cashflowMode === 'quarterly' ? 'Quarterly Income Model' : 'Annual Income Model'],
-    ['Inflation','2% a year from today for retirement spending and additional care costs; actual living costs may increase differently.'],
+    ['Inflation',`${s.inflationRate ?? 2}% a year from today for retirement spending and additional care costs; actual living costs may increase differently.`],
     ['Regular contributions',`${money(p.annualContribution)} a year; end when the first person retires.`],
     ['KiwiSaver at access',s.cashflowMode === 'quarterly' ? 'Each person’s available KiwiSaver is split equally between Income Generator, Steady Growth and Strategic Long Term Growth. None is allocated directly to Cash or Capital Preservation.' : 'Released KiwiSaver follows the selected allocation weights.'],
     ['KiwiSaver contributions',`${money(p.annualKsClient)} client; ${money(p.annualKsPartner)} partner a year. Each stops at that person’s retirement in this projection.`],
     ['KiwiSaver access','Assumed at each person’s age 65. Actual eligibility and restrictions need to be confirmed.'],
-    ['NZ Super',`${s.useGrossSuper?'Gross':'After-tax M tax-code'} rates dated 1 April 2026; ${s.inflateSuper?'future increases assumed at 2% a year':'payments held fixed'}. Client ${s.clientSuperIneligible?'excluded':'assumed eligible from 65'}; partner ${s.partnerSuperIneligible?'excluded':'assumed eligible from 65 if joint'}.`],
+    ['NZ Super',`${s.useGrossSuper?'Gross':'After-tax M tax-code'} rates dated 1 April 2026; ${s.inflateSuper?'future increases assumed at ${s.inflationRate ?? 2}% a year':'payments held fixed'}. Client ${s.clientSuperIneligible?'excluded':'assumed eligible from 65'}; partner ${s.partnerSuperIneligible?'excluded':'assumed eligible from 65 if joint'}.`],
     ['Spending reduction',s.incomeReductionEnabled?`${s.incomeReductionPercent}% after ${s.incomeReductionAfterYears} years from first retirement.`:'No reduction included.'],
     ['Additional care costs',s.agedCareEnabled?`${money(s.agedCareAnnualCost)} a year in today’s dollars, from year ${s.agedCareStartYear} after first retirement, ${s.agedCareDurationYears?`for ${s.agedCareDurationYears} years`:'ongoing'}.`:'No additional care-cost provision included.'],
     ['First-year market stress',s.badFirstYearEnabled?`${pct(s.badFirstYearShockPercent)} return applied to Steady Growth and Strategic Long Term Growth in the first retirement year.`:'Not included.'],
