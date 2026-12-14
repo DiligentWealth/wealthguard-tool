@@ -1193,6 +1193,30 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
   };
   const displayProjectionData = showTodaysDollars ? toTodaysDollars(projectionData) : projectionData;
 
+  // Historical plans are aligned by the client's age, not scenario-year zero.
+  // This lets advisers compare the current projection against one captured when
+  // the same client was younger, without changing either saved scenario.
+  const selectedOverlay = scenarios.find(x=>x.id===overlayScenarioId);
+  const overlayIdentityMatches = !selectedOverlay || (
+    (selectedOverlay.data.clientName||'').trim().toLowerCase()===(clientName||'').trim().toLowerCase() &&
+    (selectedOverlay.data.partnerName||'').trim().toLowerCase()===(partnerName||'').trim().toLowerCase()
+  );
+  const overlayResult = useMemo(()=>{
+    if (!selectedOverlay || !overlayIdentityMatches) return null;
+    try {
+      const summary = computeScenarioSummary(selectedOverlay.data,{calculateIncomeCeiling:false});
+      return {summary, name:selectedOverlay.name, savedAt:selectedOverlay.savedAt,
+        byAge:new Map(summary.projectionData.map((d,i)=>[summary.clientAge+i,d.Total]))};
+    } catch (e) {return {error:e.message};}
+  },[selectedOverlay,overlayIdentityMatches]);
+  const chartProjectionData = overlayResult?.byAge ? displayProjectionData.map(d=>{
+    const age=clientAge+d.year;
+    const prior=overlayResult.byAge.get(age);
+    const historicalInflation=(selectedOverlay.data.inflationRate??2)/100;
+    const historicalYear=age-overlayResult.summary.clientAge;
+    return {...d,'Previous Plan':prior==null?null:Math.round(prior/(showTodaysDollars?Math.pow(1+historicalInflation,historicalYear):1))};
+  }) : displayProjectionData;
+
   // Drawdown chart data — built from the (possibly deflated) display projection so the
   // two charts always agree on which dollar basis they're showing.
   const drawdownChartData = displayProjectionData.map(d => ({
@@ -1900,7 +1924,7 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
               {isJoint && <div><label className="block text-sm mb-1">{partnerName.trim() || 'Partner'} — Net Working Income</label><MoneyInput value={partnerWorkingIncome} onChange={setPartnerWorkingIncome} className="w-full p-2 border rounded"/></div>}
             </div>
             <p className="text-sm mt-3">First retirement: year {yearsUntilRetirement} (client age {clientAge + yearsUntilRetirement}{isJoint && ` / partner age ${partnerAge + yearsUntilRetirement}`}). {isJoint && <>Both retired: year {yearsUntilFullRetirement} (ages {clientAge + yearsUntilFullRetirement} / {partnerAge + yearsUntilFullRetirement}).</>}</p>
-            <p className="text-xs mt-2">Working-income assumptions: {clientName.trim() || 'Client'} ${Math.round(clientWorkingIncome).toLocaleString()}/yr{isJoint && `; partner $${Math.round(partnerWorkingIncome).toLocaleString()}/yr`}. Income and care event years are measured from first retirement. The horizon ends at client age {clientAge+yearsUntilRetirement+projectionYears}{isJoint && ` / partner age ${partnerAge+yearsUntilRetirement+projectionYears}` }.</p>
+            <p className="text-xs mt-2">Working-income assumptions: {clientName.trim() || 'Client'} ${Math.round(clientWorkingIncome).toLocaleString()}/yr{isJoint && `; ${partnerName.trim() || 'Partner'} ${Math.round(partnerWorkingIncome).toLocaleString()}/yr`}. Income and care event years are measured from first retirement. The horizon ends at client age {clientAge+yearsUntilRetirement+projectionYears}{isJoint && ` / partner age ${partnerAge+yearsUntilRetirement+projectionYears}` }.</p>
           </div>
 
           {/* KiwiSaver contributions (percentage-based, from salary) */}
@@ -3113,6 +3137,17 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
           {projectionNotice && <p role="status" className="no-print text-sm text-slate-700 mb-3">{projectionNotice}</p>}
           {projectionReference && <ProjectionExplorer reference={projectionReference} onClose={()=>setProjectionReference(null)} onApply={input=>{restore(input);setProjectionNotice('Preview applied to the calculator. Save it as a scenario to keep these changes.');}}/>}
           <div hidden={!!projectionReference}>
+          <div className="no-print mb-4 flex flex-wrap items-center gap-3 bg-blue-50 p-3 border border-blue-200 rounded-lg text-sm">
+            <label htmlFor="historical-scenario-overlay" className="font-semibold">Overlay previous saved plan</label>
+            <select id="historical-scenario-overlay" value={overlayScenarioId} onChange={e=>setOverlayScenarioId(e.target.value)} className="border border-slate-300 rounded p-2 flex-1 min-w-[180px]">
+              <option value="">None — current plan only</option>
+              {scenarios.map(scn=><option key={scn.id} value={scn.id}>{scn.name}</option>)}
+            </select>
+            {overlayScenarioId && <button type="button" className="text-blue-800 underline" onClick={()=>setOverlayScenarioId('')}>Remove overlay</button>}
+          </div>
+          {selectedOverlay && !overlayIdentityMatches && <p role="alert" className="text-sm text-amber-800 mb-3">The saved scenario belongs to a different client or household. Select a matching client to overlay.</p>}
+          {overlayResult?.error && <p role="alert" className="text-sm text-amber-800 mb-3">Saved plan could not be projected: {overlayResult.error}</p>}
+          {overlayResult?.byAge && <p className="text-xs text-slate-600 mb-3">Dashed orange line: {overlayResult.name} (saved {new Date(overlayResult.savedAt).toLocaleDateString('en-NZ')}). Values align by client age, not by date; these are two forecasts under different assumptions, not an actual performance calculation.</p>}
           {/* Display & stress-test toggles */}
           <div className="no-print flex flex-wrap gap-3 mb-4">
             <label className="flex items-center gap-2 cursor-pointer text-sm bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
@@ -3183,7 +3218,7 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
           </div>
 
           <PrintableChart screenHeight={420} printHeight={330}>
-            <LineChart data={displayProjectionData} margin={{left:40, right:20, top:5, bottom:10}}>
+            <LineChart data={chartProjectionData} margin={{left:40, right:20, top:5, bottom:10}}>
               <CartesianGrid strokeDasharray="3 3"/>
               <XAxis dataKey="year" tick={<AgeTick/>} height={45} interval={tickInterval}/>
               <YAxis tickFormatter={(v) => `$${(v/1000).toLocaleString()}k`} width={80}/>
@@ -3191,6 +3226,7 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
               <Legend wrapperStyle={{paddingTop: '10px'}}/>
               <Line isAnimationActive={false} type="monotone" dataKey="lockedKiwiSaver" name="Locked KiwiSaver" stroke="#64748b" strokeWidth={2} strokeDasharray="4 4" dot={false}/>
               <Line isAnimationActive={false} type="monotone" dataKey="Total" stroke="#17243D" strokeWidth={3} dot={false}/>
+              {overlayResult?.byAge && <Line isAnimationActive={false} type="monotone" dataKey="Previous Plan" name="Previous saved plan" stroke="#c07820" strokeDasharray="8 5" strokeWidth={3} dot={false} connectNulls={false}/>}
               <Line isAnimationActive={false} type="monotone" dataKey="Cash Savings" stroke="#eab308" strokeWidth={2} dot={false}/>
               <Line isAnimationActive={false} type="monotone" dataKey="Capital Preservation" stroke="#f97316" strokeWidth={2} dot={false}/>
               <Line isAnimationActive={false} type="monotone" dataKey="Income Generator" stroke="#22c55e" strokeWidth={2} dot={false}/>
