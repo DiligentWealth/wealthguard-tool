@@ -33,6 +33,7 @@ export function computeScenarioSummary(data, options = {}) {
   const livingSituation = d.livingSituation ?? 'single_shared';
   const useGrossSuper = d.useGrossSuper ?? false;
   const inflateSuper = d.inflateSuper ?? true;
+  const inflationRate = (d.inflationRate ?? 2) / 100;
 
   const currentInvestments = d.currentInvestments ?? [];
   const totalInvestments = currentInvestments.filter(i => isJoint || i.id !== 2).reduce((s, i) => s + (i.amount || 0), 0);
@@ -102,7 +103,7 @@ export function computeScenarioSummary(data, options = {}) {
     accumulationLumpSums: d.accumulationLumpSums ?? [],
     retirementLumpSums: d.retirementLumpSums ?? [],
     otherIncomeSources: d.otherIncomeSources || [],
-    getSuperForYear, inflateSuper,
+    getSuperForYear, inflateSuper, inflationRate,
     cashflowMode: d.cashflowMode || 'annual',
     cashMonths: recSettings.cashMonths ?? 4.5
   };
@@ -110,8 +111,8 @@ export function computeScenarioSummary(data, options = {}) {
   const projectionData = runSimulation({ ...simParams, annualIncome });
   const portfolioAtRetirement = (projectionData.find(p => p.year === yearsUntilRetirement) || {}).Total ?? totalPortfolio;
   const firstYearWorkingIncome = (yearsUntilRetirement < yearsUntilClientRetirement ? clientWorkingIncome : 0) + (yearsUntilRetirement < yearsUntilPartnerRetirement ? partnerWorkingIncome : 0);
-  const firstYearOtherIncomeToday = otherIncomeForYear(simParams,yearsUntilRetirement) / Math.pow(1.02,yearsUntilRetirement);
-  const firstYearDrawdown = Math.max(0, annualIncome - firstYearWorkingIncome - firstYearOtherIncomeToday - (inflateSuper ? superAtRetirement : superAtRetirement / Math.pow(1.02, yearsUntilRetirement)));
+  const firstYearOtherIncomeToday = otherIncomeForYear(simParams,yearsUntilRetirement,inflationRate) / Math.pow(1+inflationRate,yearsUntilRetirement);
+  const firstYearDrawdown = Math.max(0, annualIncome - firstYearWorkingIncome - firstYearOtherIncomeToday - (inflateSuper ? superAtRetirement : superAtRetirement / Math.pow(1+inflationRate, yearsUntilRetirement)));
 
   // Modelled income ceiling (same binary search as the live app, including legacy target)
   const maxSustainableIncome = options.calculateIncomeCeiling === false ? null : solveMaxIncome(simParams, legacyTarget);
