@@ -47,7 +47,7 @@ export default function ProjectionExplorer({reference,onApply,onClose}) {
       <label className="text-sm font-medium">Annual spending, including NZ Super<input aria-label="Preview annual spending" type="number" min="0" max="1000000000000" step="1000" value={value('annualIncome',0)} onChange={e=>set('annualIncome',Math.max(0,Number(e.target.value)))} className="block border rounded-md p-2 mt-2 w-full"/><span className="text-xs text-slate-500 font-normal">Today’s dollars</span></label>
     </div>
     <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
-      <label className="text-sm font-medium">Annual inflation (%)<input aria-label="Preview inflation percent" type="number" min="0" max="20" step="0.25" value={value('inflationRate',2)} onChange={e=>set('inflationRate',Math.max(0,Math.min(20,Number(e.target.value))))} className="block border rounded p-2 mt-2 w-full"/></label>
+      <label className="text-sm font-medium">Annual inflation (%)<input aria-label="Preview inflation percent" type="number" min="0" max="5" step="0.25" value={value('inflationRate',2)} onChange={e=>set('inflationRate',Math.max(0,Math.min(5,Number(e.target.value))))} className="block border rounded p-2 mt-2 w-full"/></label>
     </div>
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-5">
       <LumpSumPreviewEditor title="Pre-retirement deposits / withdrawals" items={value('accumulationLumpSums',[])} onChange={v=>set('accumulationLumpSums',v)} maxYear={Math.max(0,clientYears-1)} retirement={false}/>
