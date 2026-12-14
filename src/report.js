@@ -53,7 +53,7 @@ function metric(label,value,note=''){return `<div class="metric"><small>${escape
 export function buildReportHTML(p,assets,options={}){
   const s=p.scenario,d=p.projectionData;
   const names=[s.clientName,s.partnerName].filter(n=>n?.trim()).join(' & ')||'Retirement scenario';
-  const date=new Date(p.generatedAt||Date.now()).toLocaleDateString('en-NZ',{day:'numeric',month:'long',year:'numeric'});
+  const date=new Date(s.reviewDate ? s.reviewDate+'T12:00:00Z' : (p.generatedAt||Date.now())).toLocaleDateString('en-NZ',{day:'numeric',month:'long',year:'numeric',timeZone:'UTC'});
   const years=p.yearsUntilRetirement;
   const last=d[d.length-1];
   const first=d.find(row=>row.year===years)||d[0];
