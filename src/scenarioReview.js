@@ -36,8 +36,6 @@ export function createReviewDraft(saved,reviewDate) {
   const elapsed=reviewElapsedYears(sourceDate,reviewDate);
   const years=wholeReviewYears(sourceDate,reviewDate);
   const previous=saved.data;
-  const originalRetirement=Math.max(0,(previous.retirementAge??65)-(previous.clientAge??60),
-    previous.partnerName?.trim() ? (previous.partnerRetirementAge??65)-(previous.partnerAge??60) : 0);
   // Household drawdown begins at the earlier retirement date, not the later one.
   const clientRetirement=Math.max(0,(previous.retirementAge??65)-(previous.clientAge??60));
   const partnerRetirement=previous.partnerName?.trim()
