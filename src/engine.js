@@ -48,7 +48,7 @@ export function runSimulation(params) {
     agedCareEnabled = false, agedCareStartYear = 10, agedCareAnnualCost = 0, agedCareDurationYears = 0,
     badFirstYearEnabled = false, badFirstYearShockPercent = -20,
     accumulationLumpSums = [], retirementLumpSums = [], otherIncomeSources = [],
-    getSuperForYear, inflateSuper, cashMonths, cashflowMode = 'annual'
+    getSuperForYear, inflateSuper, inflationRate = INFLATION_RATE, cashMonths, cashflowMode = 'annual'
   } = params;
 
   if (!Number.isInteger(yearsUntilRetirement) || yearsUntilRetirement < 0 || yearsUntilRetirement > 120 ||
@@ -384,27 +384,27 @@ export function runSimulation(params) {
     if (isRetired) {
       const yearsInto = yearsIntoRetirement;
       const baseSuper = getSuperForYear(yearsInto);
-      const yearSuper = inflateSuper ? baseSuper * Math.pow(1 + INFLATION_RATE, year) : baseSuper;
+      const yearSuper = inflateSuper ? baseSuper * Math.pow(1 + inflationRate, year) : baseSuper;
 
       // Apply step-down reduction to required income if enabled (e.g. 20% less after year 15)
       const reductionFactor = (incomeReductionEnabled && yearsInto >= incomeReductionAfterYears)
         ? (1 - incomeReductionPercent / 100)
         : 1;
       const effectiveIncome = annualIncome * reductionFactor;
-      const inflatedIncome = effectiveIncome * Math.pow(1 + INFLATION_RATE, year);
+      const inflatedIncome = effectiveIncome * Math.pow(1 + inflationRate, year);
 
       // Aged care: an additional cost from a chosen year of retirement, inflated the
       // same way as income, for a set duration (0 = ongoing for the rest of the plan).
       const agedCareActive = agedCareEnabled && yearsInto >= agedCareStartYear &&
         (agedCareDurationYears <= 0 || yearsInto < agedCareStartYear + agedCareDurationYears);
       const inflatedAgedCare = agedCareActive
-        ? agedCareAnnualCost * Math.pow(1 + INFLATION_RATE, year)
+        ? agedCareAnnualCost * Math.pow(1 + inflationRate, year)
         : 0;
 
       const workingIncomeToday = (year < yearsUntilClientRetirement ? clientWorkingIncome : 0) +
         (year < yearsUntilPartnerRetirement ? partnerWorkingIncome : 0);
-      const employmentIncome = workingIncomeToday * Math.pow(1 + INFLATION_RATE, year);
-      const otherIncome = otherIncomeForYear({otherIncomeSources,accumulationLumpSums,retirementLumpSums,yearsUntilRetirement},year,INFLATION_RATE);
+      const employmentIncome = workingIncomeToday * Math.pow(1 + inflationRate, year);
+      const otherIncome = otherIncomeForYear({otherIncomeSources,accumulationLumpSums,retirementLumpSums,yearsUntilRetirement},year,inflationRate);
       entry.otherIncome = Math.round(otherIncome);
       const drawdownNeeded = Math.max(0, inflatedIncome + inflatedAgedCare - yearSuper - employmentIncome - otherIncome);
       entry.employmentIncome = Math.round(employmentIncome);
