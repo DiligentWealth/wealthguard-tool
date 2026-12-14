@@ -1023,7 +1023,7 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
     const names = [clientName.trim(), partnerName.trim()].filter(Boolean).join(' & ');
     const date = new Date().toLocaleDateString('en-NZ');
     const prefix = names || 'Scenario';
-    return `${prefix} - WealthGuard - ${date}`;
+    return priorScenarioId ? `${prefix} - Review - ${reviewDate}` : `${prefix} - WealthGuard - ${date}`;
   };
 
   const toggleScenariosPanel = () => {
@@ -3173,9 +3173,13 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
             <div className="flex flex-wrap gap-3 items-end">
               <label className="text-sm font-medium">New review / report date
                 <input aria-label="New review date" type="date" value={reviewDate}
+                  disabled={!!priorScenarioId && priorScenarioId===overlayScenarioId}
                   onChange={e=>{setReviewDate(e.target.value);setReviewNotice('');}}
-                  className="block border border-slate-300 p-2 rounded mt-1"/>
+                  className="block border border-slate-300 p-2 rounded mt-1 disabled:bg-slate-100"/>
               </label>
+              {!!priorScenarioId && priorScenarioId===overlayScenarioId && <button type="button"
+                className="border border-amber-300 text-amber-900 px-3 py-2 rounded"
+                onClick={()=>{if(window.confirm('Changing the review date requires starting the review again and will discard unsaved updated values. Continue?')){setPriorScenarioId('');setReviewNotice('Choose the new date, then reload the previous saved plan.');}}}>Change review date</button>}
               <button type="button" disabled={!selectedOverlay} onClick={()=>beginReview(overlayScenarioId)}
                 className="bg-emerald-700 text-white rounded px-4 py-2 disabled:opacity-40">Load previous plan for new review</button>
               <button type="button" onClick={()=>{setShowScenariosPanel(true);setNewScenarioName(suggestScenarioName());}}
