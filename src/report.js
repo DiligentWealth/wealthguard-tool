@@ -75,6 +75,23 @@ export function buildReportHTML(p,assets,options={}){
     <h3>Estimated investment balances</h3><div class="metrics">${metric('At first retirement',money(p.portfolioAtRetirement),'Future dollars')}${metric('Available for withdrawal',money(p.accessibleAtRetirement),'At first retirement, before annual payments')}${metric('At the end of the projection',money(last.Total),`After ${s.projectionYears} retirement years`)}</div>
     <p class="note">The projection works in whole years using the retirement ages recorded. ${years===0?'The first retirement is modelled in year 0. Where retirement falls within the current projection year, the model treats it as occurring in year 0; this does not identify an exact retirement date.':`The first retirement is modelled ${years} years from today.`} The projection ends ${last.year} years from today, when ${s.partnerName?.trim()?'the younger client':'the client'} is age ${Math.min(s.clientAge,...(s.partnerName?.trim()?[s.partnerAge]:[]))+last.year}. Future-dollar balances show the dollar amounts projected at that future point in time. They have not been converted back into today’s purchasing power.</p>
   `);
+  // A review begun from a saved plan compares historical expected balances
+  // with the updated portfolio at the same calendar dates (nominal NZD).
+  if(p.historicalReview?.rows?.length) {
+    const h=p.historicalReview;
+    const common=h.rows.filter(row=>Number.isFinite(row.previous));
+    if(common.length) {
+      const now=common[0];
+      const difference=now.current-now.previous;
+      add('Progress against the previous plan','Review-date investment comparison',`
+        <p class="lead">This review updates your financial position as at ${escapeHTML(h.reviewDate)} and compares it with the projection recorded on ${escapeHTML(h.priorDate)}.</p>
+        <div class="metrics">${metric('Updated investment balance',money(now.current),'At new review date')}${metric('Previously projected balance',money(now.previous),'Expected at the same date')}${metric('Difference',money(difference),'Not an investment return calculation')}</div>
+        <h3>Updated projection versus previous expectations</h3>
+        ${chart(common,[{key:'current',label:'Updated review plan',color:'#293A61'},{key:'previous',label:'Previous plan forecast',color:'#c07820',dash:'7 4'}],'Comparison of investment projections from the review date')}
+        <p class="note">The original plan (${escapeHTML(h.priorName)}) has not been changed. Both lines are nominal future New Zealand dollars at the dates shown. A balance difference can reflect contributions, withdrawals, spending changes, investment returns, fees and revised assumptions. It is not a time-weighted investment performance measure. Annual projections between review dates are interpolated for comparison.</p>
+      `);
+    }
+  }
   if(details.goals?.trim()||details.commentary?.trim()) add(proposal?'Your goals and proposed approach':'Your review discussion','Adviser commentary',`${textBlock('Your goals',details.goals)}${textBlock('Adviser commentary',details.commentary)}<p class="note">This commentary accompanies the projection. Read it alongside the assumptions, risks and any related advice documents.</p>`);
   add('Five buckets. One strategy.','How WealthGuard organises your investments',`
     <p class="lead">WealthGuard organises investments according to the period in which the money may be needed, from nearer-term spending through to longer-term retirement needs.</p>
