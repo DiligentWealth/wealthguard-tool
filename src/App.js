@@ -1154,6 +1154,11 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
       yearsUntilRetirement, portfolioAtRetirement, accessibleAtRetirement, retirementAllocDollars,
       maxSustainableIncome, planFunded, totalShortfall, annualContribution, annualKsClient, annualKsPartner,
       generatedAt: new Date().toISOString(), reportDetails: {...reportDetails}, reportBusiness: {...reportBusiness}, comparison: reportComparison ? comparison : null,
+      historicalReview: overlayResult?.summary && overlayElapsed!==null ? {
+        priorName: overlayResult.name, priorDate: overlayResult.sourceDate, reviewDate,
+        rows: projectionData.map(d=>({year:d.year,current:d.Total,
+          previous:historicalAt(overlayResult.summary.projectionData,overlayElapsed+d.year)}))
+      } : null,
       mcResults: !mcRunning && mcResults?.reportSignature === reportSimulationSignature ? mcResults : null };
     try {
       const assets = await loadReportAssets();
