@@ -44,10 +44,12 @@ export function createReviewDraft(saved,reviewDate) {
   const firstRetirement=Math.min(clientRetirement,partnerRetirement);
   const newFirstRetirement=Math.max(0,firstRetirement-years);
   const newRetirementEvents=(previous.retirementLumpSums||[])
-    .map(e=>({...e,yearFromRetirement:e.yearFromRetirement+firstRetirement-years-newFirstRetirement}))
-    .filter(e=>e.yearFromRetirement>=0);
+    .filter(e=>firstRetirement+e.yearFromRetirement>=elapsed)
+    .map(e=>({...e,yearFromRetirement:Math.max(0,Math.ceil(firstRetirement+e.yearFromRetirement-elapsed-newFirstRetirement))}));
   const futureAccumulation=(previous.accumulationLumpSums||[])
-    .map(e=>({...e,year:e.year-years})).filter(e=>e.year>=0 && e.year<newFirstRetirement);
+    .filter(e=>e.year>=elapsed)
+    .map(e=>({...e,year:Math.max(0,Math.ceil(e.year-elapsed))}))
+    .filter(e=>e.year<newFirstRetirement);
   // Once first retirement happened, remaining retirement events should stay in
   // the retirement phase. Existing accumulation events before today are dropped.
   return {...previous,
