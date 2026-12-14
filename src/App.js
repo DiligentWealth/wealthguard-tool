@@ -3181,7 +3181,23 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
               <button type="button" onClick={()=>{setShowScenariosPanel(true);setNewScenarioName(suggestScenarioName());}}
                 className="border border-blue-300 text-blue-900 rounded px-3 py-2">Save current review</button>
             </div>
-            <p className="text-xs text-slate-600">Load the previous plan, then replace the old investment and KiwiSaver balances in Current Investments with figures as at the new review date. Save the updated review as a separate scenario; the original remains unchanged.</p>
+            {priorScenarioId && priorScenarioId===overlayScenarioId && <div className="bg-white border border-blue-200 rounded-lg p-3">
+              <div className="flex flex-wrap justify-between gap-2 items-center mb-3">
+                <h3 className="font-semibold">Updated balances as at {reviewDate}</h3>
+                <button type="button" onClick={()=>{setGuidedStep('assets');document.getElementById('sec-investments')?.scrollIntoView({behavior:'smooth',block:'start'});}} className="text-blue-800 underline">Open full investment editor</button>
+              </div>
+              <p className="text-xs text-amber-800 mb-3">Replace previous balances with today's verified figures before using this review. Amounts below initially show the old values, not actual updated balances.</p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                <label className="text-xs">Cash<MoneyInput value={cash} onChange={setCash} className="block w-full border rounded p-2 mt-1"/></label>
+                <label className="text-xs">Term deposits<MoneyInput value={termDeposits} onChange={setTermDeposits} className="block w-full border rounded p-2 mt-1"/></label>
+                {currentInvestments.filter(i=>isJoint || i.id!==2).map(inv=><label key={inv.id} className="text-xs">
+                  {inv.id===1 ? (clientName || 'Client')+' KiwiSaver' : inv.id===2 ? (partnerName || 'Partner')+' KiwiSaver' : inv.label || 'Investment'}
+                  <MoneyInput value={inv.amount} onChange={v=>updateInvestment(inv.id,'amount',v)} className="block w-full border rounded p-2 mt-1"/>
+                </label>)}
+              </div>
+              <p className="text-sm font-semibold mt-3">Updated total: ${totalPortfolio.toLocaleString('en-NZ')}</p>
+            </div>}
+            <p className="text-xs text-slate-600">Save the updated review as a separate scenario; the original saved plan remains unchanged.</p>
           </div>
           {reviewNotice && <p role="status" className="text-sm bg-amber-50 text-amber-900 p-3 rounded mb-3">{reviewNotice}</p>
           {selectedOverlay && !overlayIdentityMatches && <p role="alert" className="text-sm text-amber-800 mb-3">The saved scenario belongs to a different client or household. Select a matching client to overlay.</p>}
