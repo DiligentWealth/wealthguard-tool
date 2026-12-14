@@ -23,6 +23,14 @@ export function solveMaxIncome(params, legacyTarget = 0) {
   }
   return Math.floor(low); // Do not round above a feasible ceiling.
 }
+// Calculate the spending gap that retirement safety buckets must protect.
+// A zero gap in the first year (while the other person is employed) must not
+// result in zero Cash / Capital Preservation when income stops later.
+export function reserveIncomeGapToday(projectionData, firstRetirementYear, fullRetirementYear, projectionYears, initialGap, inflationRate = INFLATION_RATE) {
+  const relevant = projectionData.filter(d => d.year >= firstRetirementYear &&
+    (d.year < firstRetirementYear + Math.min(projectionYears,10) || d.year === fullRetirementYear));
+  return Math.max(initialGap, ...relevant.map(d => Math.max(0,d.drawdownRequired || 0) / Math.pow(1+inflationRate,d.year)));
+}
 export function retirementTimeline(clientYears, partnerYears, isJoint) {
   return { first: isJoint ? Math.min(clientYears, partnerYears) : clientYears,
     full: isJoint ? Math.max(clientYears, partnerYears) : clientYears };
