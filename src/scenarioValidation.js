@@ -20,7 +20,7 @@ export function validateScenario(s) {
     if (s.reportDetails.kind != null && !['review','proposal'].includes(s.reportDetails.kind)) throw new Error('Invalid report type.');
     for (const k of ['goals','commentary','adviceReference']) if (s.reportDetails[k] != null && typeof s.reportDetails[k] !== 'string') throw new Error('Report text must be text.');
   }
-  if (s.reviewDate!=null && (typeof s.reviewDate!=='string' || !/^\\d{4}-\\d{2}-\\d{2}$/.test(s.reviewDate))) throw new Error('Invalid review date.');
+  if (s.reviewDate!=null && (typeof s.reviewDate!=='string' || !/^\d{4}-\d{2}-\d{2}$/.test(s.reviewDate))) throw new Error('Invalid review date.');
   if (s.priorScenarioId!=null && typeof s.priorScenarioId!=='string') throw new Error('Invalid prior scenario ID.');
   if (s.cashflowMode != null && !['annual','quarterly'].includes(s.cashflowMode)) throw new Error('Invalid calculation mode.');
   const money = ['clientWorkingIncome','partnerWorkingIncome','cash','termDeposits','annualIncome','contributionAmount','clientSalary','partnerSalary','legacyTarget','agedCareAnnualCost'];
