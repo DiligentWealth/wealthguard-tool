@@ -2,6 +2,7 @@ import {CalculatorViewSwitch, GuidedControls, GuidedFooter, GuidedOptional, Guid
 import OtherIncomeEditor from './OtherIncomeEditor';
 import {otherIncomeForYear} from './otherIncome';
 import ProjectionExplorer from './ProjectionExplorer';
+import {createReviewDraft, reviewDateLocal, reviewElapsedYears, sourceReviewDate, historicalAt} from './scenarioReview';
 import { saveReportRecovery, readReportRecovery } from './reportRecovery';
 import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import {
@@ -393,6 +394,9 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
   const [newScenarioName, setNewScenarioName] = useState('');
   const [showComparePanel, setShowComparePanel] = useState(false);
   const [overlayScenarioId, setOverlayScenarioId] = useState('');
+  const [reviewDate, setReviewDate] = useState(()=>reviewDateLocal());
+  const [priorScenarioId, setPriorScenarioId] = useState('');
+  const [reviewNotice, setReviewNotice] = useState('');
   const [compareIdA, setCompareIdA] = useState('current');
   const [compareIdB, setCompareIdB] = useState('');
   const [compareIdC, setCompareIdC] = useState('');
@@ -869,7 +873,7 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
   // Scenario management
   const snapshot = () => ({
     cashflowMode, clientName, partnerName, clientAge, partnerAge, retirementAge, partnerRetirementAge,
-    livingSituation, useGrossSuper, inflateSuper, inflationRate, clientSuperIneligible, partnerSuperIneligible,
+    livingSituation, useGrossSuper, inflateSuper, inflationRate, reviewDate, priorScenarioId, clientSuperIneligible, partnerSuperIneligible,
     currentInvestments, cash, termDeposits, cashBucket, termDepositsBucket,
     projectionYears, annualIncome, contributionAmount, contributionFrequency, clientWorkingIncome, partnerWorkingIncome,
     ksEnabled, clientSalary, partnerSalary, clientEsctRate, partnerEsctRate,
@@ -938,7 +942,9 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
     setLivingSituation(s.livingSituation ?? 'single_shared');
     setUseGrossSuper(s.useGrossSuper ?? false);
     setInflateSuper(s.inflateSuper ?? true);
-    setInflationRate(s.inflationRate ?? 2);
+    setInflationRate(Math.max(0,Math.min(5,s.inflationRate ?? 2)));
+    setReviewDate(s.reviewDate || reviewDateLocal());
+    setPriorScenarioId(s.priorScenarioId || '');
     setClientSuperIneligible(s.clientSuperIneligible ?? false);
     setPartnerSuperIneligible(s.partnerSuperIneligible ?? false);
     setCurrentInvestments(restoredInvestments);
@@ -1037,9 +1043,26 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
     setNewScenarioName(suggestScenarioName());
   };
 
+  const beginReview = (id) => {
+    const previous = scenarios.find(s=>s.id===id);
+    if (!previous) return;
+    try {
+      const draft=createReviewDraft(previous,reviewDate);
+      validateScenario(draft);
+      if (!window.confirm('Start a new client review from this saved plan? Current unsaved calculator inputs will be replaced. The original saved plan will stay unchanged.')) return;
+      restore(draft);
+      setOverlayScenarioId(previous.id);
+      setNewScenarioName(`${[draft.clientName,draft.partnerName].filter(Boolean).join(' & ') || 'Client'} - Review - ${reviewDate}`);
+      setReviewNotice('Review created from the original saved plan. Update all current balances to verified values before relying on the new projection. Prior transaction events have been shifted or excluded according to the review date.');
+      setProjectionReference(null);
+      setShowScenariosPanel(false);
+      setGuidedStep('assets');
+    } catch (error) {window.alert(error.message);}
+  };
+
   const loadScenario = (id) => {
     const scn = scenarios.find(s => s.id === id);
-    if (scn) { try { restore(scn.data); setShowScenariosPanel(false); } catch (e) { window.alert(e.message); } }
+    if (scn) { try { restore(scn.data); setOverlayScenarioId(scn.data.priorScenarioId || ''); setShowScenariosPanel(false); } catch (e) { window.alert(e.message); } }
   };
 
   const deleteScenario = async (id) => {
@@ -1203,16 +1226,18 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
     if (!selectedOverlay || !overlayIdentityMatches) return null;
     try {
       const summary = computeScenarioSummary(selectedOverlay.data,{calculateIncomeCeiling:false});
-      return {summary, name:selectedOverlay.name, savedAt:selectedOverlay.savedAt,
-        byAge:new Map(summary.projectionData.map((d,i)=>[summary.clientAge+i,d.Total]))};
+      return {summary, name:selectedOverlay.name, savedAt:selectedOverlay.savedAt, sourceDate:sourceReviewDate(selectedOverlay)};
     } catch (e) {return {error:e.message};}
   },[selectedOverlay,overlayIdentityMatches]);
-  const chartProjectionData = overlayResult?.byAge ? displayProjectionData.map(d=>{
-    const age=clientAge+d.year;
-    const prior=overlayResult.byAge.get(age);
-    const historicalInflation=(selectedOverlay.data.inflationRate??2)/100;
-    const historicalYear=age-overlayResult.summary.clientAge;
-    return {...d,'Previous Plan':prior==null?null:Math.round(prior/(showTodaysDollars?Math.pow(1+historicalInflation,historicalYear):1))};
+  const overlayElapsed = overlayResult?.summary ? (()=>{try{return reviewElapsedYears(overlayResult.sourceDate,reviewDate);}catch{return null;}})() : null;
+  const chartProjectionData = overlayResult?.summary && overlayElapsed!==null ? displayProjectionData.map(d=>{
+    const historicalYear=overlayElapsed+d.year;
+    const prior=historicalAt(overlayResult.summary.projectionData,historicalYear);
+    // Old forecast is nominal at its original date. Rebase to review-date
+    // currency before comparing with new actual values and later projections.
+    const historicRate=(selectedOverlay.data.inflationRate??2)/100;
+    const comparable=prior===null ? null : prior/Math.pow(1+historicRate,overlayElapsed);
+    return {...d,'Previous Plan':comparable===null ? null : Math.round(comparable/(showTodaysDollars?Math.pow(1+inflationRate/100,d.year):1))};
   }) : displayProjectionData;
 
   // Drawdown chart data — built from the (possibly deflated) display projection so the
@@ -1527,6 +1552,7 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
                     <div className="flex gap-2 ml-4">
                       <button onClick={() => loadScenario(scn.id)}
                         className="px-3 py-1 bg-blue-600 text-white rounded text-sm hover:bg-blue-700">Load</button>
+                      <button type="button" onClick={()=>beginReview(scn.id)} className="px-3 py-1 bg-emerald-700 text-white rounded text-sm hover:bg-emerald-800">Start review</button>
                       <button onClick={() => downloadScenario(scn)} title="Download this scenario as a backup file"
                         className="px-2 py-1 bg-slate-600 text-white rounded text-sm hover:bg-slate-700"><FileDown size={14}/></button>
                       <button onClick={() => deleteScenario(scn.id)}
@@ -1863,8 +1889,8 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
           <h2 className="text-xl font-bold text-slate-800 mb-4">Retirement Planning</h2>
            <div className="flex flex-wrap items-center gap-3 mb-5 text-sm p-3 bg-slate-50 border border-slate-200 rounded-lg">
              <label htmlFor="scenario-inflation" className="font-semibold">Annual inflation assumption (%)</label>
-             <input id="scenario-inflation" type="number" min="0" max="20" step="0.25" value={inflationRate}
-               onChange={e=>setInflationRate(Math.max(0,Math.min(20,Number(e.target.value))))} className="w-24 border border-slate-300 rounded-md p-2"/>
+             <input id="scenario-inflation" type="number" min="0" max="5" step="0.25" value={inflationRate}
+               onChange={e=>setInflationRate(Math.max(0,Math.min(5,Number(e.target.value))))} className="w-24 border border-slate-300 rounded-md p-2"/>
              <span className="text-xs text-slate-500">Applies to spending, enabled NZ Super inflation, working income, other income with inflation enabled, and real-value charts. Default 2%.</span>
            </div>
           <GuidedOptional guided={guided} title="Other retirement income: rent, pensions and other sources" defaultExpanded={otherIncomeSources.length > 0} hidden={false}><OtherIncomeEditor sources={otherIncomeSources} onChange={setOtherIncomeSources} settings={{yearsUntilRetirement,accumulationLumpSums,retirementLumpSums}} clientAge={clientAge} partnerAge={partnerAge} isJoint={isJoint}/></GuidedOptional>
@@ -3135,17 +3161,32 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
           {projectionNotice && <p role="status" className="no-print text-sm text-slate-700 mb-3">{projectionNotice}</p>}
           {projectionReference && <ProjectionExplorer reference={projectionReference} onClose={()=>setProjectionReference(null)} onApply={input=>{restore(input);setProjectionNotice('Preview applied to the calculator. Save it as a scenario to keep these changes.');}}/>}
           <div hidden={!!projectionReference}>
-          <div className="no-print mb-4 flex flex-wrap items-center gap-3 bg-blue-50 p-3 border border-blue-200 rounded-lg text-sm">
-            <label htmlFor="historical-scenario-overlay" className="font-semibold">Overlay previous saved plan</label>
+          <div className="no-print mb-4 bg-blue-50 p-3 border border-blue-200 rounded-lg text-sm space-y-3">
+            <div className="flex flex-wrap gap-3 items-center">
+            <label htmlFor="historical-scenario-overlay" className="font-semibold">Previous saved plan</label>
             <select id="historical-scenario-overlay" value={overlayScenarioId} onChange={e=>setOverlayScenarioId(e.target.value)} className="border border-slate-300 rounded p-2 flex-1 min-w-[180px]">
               <option value="">None — current plan only</option>
               {scenarios.map(scn=><option key={scn.id} value={scn.id}>{scn.name}</option>)}
             </select>
             {overlayScenarioId && <button type="button" className="text-blue-800 underline" onClick={()=>setOverlayScenarioId('')}>Remove overlay</button>}
+            </div>
+            <div className="flex flex-wrap gap-3 items-end">
+              <label className="text-sm font-medium">New review / report date
+                <input aria-label="New review date" type="date" value={reviewDate}
+                  onChange={e=>{setReviewDate(e.target.value);setReviewNotice('');}}
+                  className="block border border-slate-300 p-2 rounded mt-1"/>
+              </label>
+              <button type="button" disabled={!selectedOverlay} onClick={()=>beginReview(overlayScenarioId)}
+                className="bg-emerald-700 text-white rounded px-4 py-2 disabled:opacity-40">Load previous plan for new review</button>
+              <button type="button" onClick={()=>{setShowScenariosPanel(true);setNewScenarioName(suggestScenarioName());}}
+                className="border border-blue-300 text-blue-900 rounded px-3 py-2">Save current review</button>
+            </div>
+            <p className="text-xs text-slate-600">Load the previous plan, then replace the old investment and KiwiSaver balances in Current Investments with figures as at the new review date. Save the updated review as a separate scenario; the original remains unchanged.</p>
           </div>
+          {reviewNotice && <p role="status" className="text-sm bg-amber-50 text-amber-900 p-3 rounded mb-3">{reviewNotice}</p>
           {selectedOverlay && !overlayIdentityMatches && <p role="alert" className="text-sm text-amber-800 mb-3">The saved scenario belongs to a different client or household. Select a matching client to overlay.</p>}
           {overlayResult?.error && <p role="alert" className="text-sm text-amber-800 mb-3">Saved plan could not be projected: {overlayResult.error}</p>}
-          {overlayResult?.byAge && <p className="text-xs text-slate-600 mb-3">Dashed orange line: {overlayResult.name} (saved {new Date(overlayResult.savedAt).toLocaleDateString('en-NZ')}). Values align by client age, not by date; these are two forecasts under different assumptions, not an actual performance calculation.</p>}
+          {overlayResult?.summary && overlayElapsed!==null && <p className="text-xs text-slate-600 mb-3">Dashed orange: {overlayResult.name}, forecast dated {overlayResult.sourceDate}. Comparing to review dated {reviewDate}; original expected balances are interpolated by elapsed calendar time and expressed at the new review date. The blue/dark line uses the updated balances. Differences may include deposits, withdrawals, fees and market returns; they are not a performance attribution.</p>}
           {/* Display & stress-test toggles */}
           <div className="no-print flex flex-wrap gap-3 mb-4">
             <label className="flex items-center gap-2 cursor-pointer text-sm bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
