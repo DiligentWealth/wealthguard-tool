@@ -20,6 +20,8 @@ export function validateScenario(s) {
     if (s.reportDetails.kind != null && !['review','proposal'].includes(s.reportDetails.kind)) throw new Error('Invalid report type.');
     for (const k of ['goals','commentary','adviceReference']) if (s.reportDetails[k] != null && typeof s.reportDetails[k] !== 'string') throw new Error('Report text must be text.');
   }
+  if (s.reviewDate!=null && (typeof s.reviewDate!=='string' || !/^\\d{4}-\\d{2}-\\d{2}$/.test(s.reviewDate))) throw new Error('Invalid review date.');
+  if (s.priorScenarioId!=null && typeof s.priorScenarioId!=='string') throw new Error('Invalid prior scenario ID.');
   if (s.cashflowMode != null && !['annual','quarterly'].includes(s.cashflowMode)) throw new Error('Invalid calculation mode.');
   const money = ['clientWorkingIncome','partnerWorkingIncome','cash','termDeposits','annualIncome','contributionAmount','clientSalary','partnerSalary','legacyTarget','agedCareAnnualCost'];
   const numeric = (v,k,min=0,max=1e12,integer=false) => {
@@ -28,7 +30,7 @@ export function validateScenario(s) {
   for (const k of money) if (s[k]!=null) numeric(s[k],k);
   for (const k of ['clientAge','partnerAge','retirementAge','partnerRetirementAge']) if (s[k]!=null) numeric(s[k],k,0,120,true);
   if (s.projectionYears!=null) numeric(s.projectionYears,'projectionYears',1,120,true);
-  if (s.inflationRate!=null) numeric(s.inflationRate,'inflationRate',0,20);
+  if (s.inflationRate!=null) numeric(s.inflationRate,'inflationRate',0,5);
   for (const k of ['allocations','accumulationAllocations','returns','accumulationReturns','recSettings','volatilities','mcSettings','giftingThresholds']) {
     if (s[k]!=null) {
       if (typeof s[k]!=='object' || Array.isArray(s[k])) throw new Error('Invalid '+k+'.');
