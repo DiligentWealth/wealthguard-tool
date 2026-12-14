@@ -27,7 +27,7 @@ test('planning preview applies edits to both pre-retirement and retirement payme
 test('user-defined inflation changes spending and saved scenario validation',()=>{
   const source=base();
   expect(()=>validateScenario({...source,inflationRate:4})).not.toThrow();
-  expect(()=>validateScenario({...source,inflationRate:25})).toThrow();
+  expect(()=>validateScenario({...source,inflationRate:5.25})).toThrow();
   const two=computeScenarioSummary(source,{calculateIncomeCeiling:false});
   const four=computeScenarioSummary({...source,inflationRate:4},{calculateIncomeCeiling:false});
   expect(four.projectionData[10].drawdownRequired).toBeGreaterThan(two.projectionData[10].drawdownRequired);
