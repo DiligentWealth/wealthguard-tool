@@ -385,6 +385,7 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
   // --- Scenarios ---
   const [scenarios, setScenarios] = useState([]);
   const [showScenariosPanel, setShowScenariosPanel] = useState(false);
+  const [scenarioSearch, setScenarioSearch] = useState('');
   const [guided,setGuided] = useState(initialGuided);
   const [guidedStep,setGuidedStep] = useState('clients');
   const [otherIncomeSources,setOtherIncomeSources] = useState([]);
@@ -1026,6 +1027,13 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
     return priorScenarioId ? `${prefix} - Review - ${reviewDate}` : `${prefix} - WealthGuard - ${date}`;
   };
 
+  const filteredScenarios = scenarios.filter(scn => {
+    const query = scenarioSearch.trim().toLocaleLowerCase();
+    if (!query) return true;
+    return [scn.name, scn.data?.clientName, scn.data?.partnerName, scn.data?.reviewDate]
+      .some(value => String(value || '').toLocaleLowerCase().includes(query));
+  });
+
   const toggleScenariosPanel = () => {
     if (!showScenariosPanel) setNewScenarioName(suggestScenarioName());
     setShowScenariosPanel(!showScenariosPanel);
@@ -1436,7 +1444,7 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
                 title="Start with a fresh set of client and retirement planning inputs">
                 <Plus size={18} /> New Scenario
               </button>
-              <button onClick={toggleScenariosPanel}
+              <button onClick={toggleScenariosPanel} type="button" aria-expanded={showScenariosPanel} aria-controls="saved-scenarios"
                 className="flex items-center gap-2 px-4 py-2 bg-slate-700 text-white rounded-lg hover:bg-slate-800 font-semibold shadow">
                 <FolderOpen size={18} /> Scenarios ({scenarios.length})
               </button>
@@ -1446,6 +1454,79 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
               </button>
             </div>
           </div>
+        {/* =============== SCENARIOS PANEL =============== */}
+        {showScenariosPanel && (
+          <div id="saved-scenarios" className="bg-white rounded-lg shadow-lg p-6 mt-3 mb-5 no-print border-2 border-slate-700">
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="text-xl font-bold text-slate-800">Saved Scenarios</h2>
+              <button aria-label="Close saved scenarios" onClick={() => setShowScenariosPanel(false)} className="text-slate-500 hover:text-slate-700"><X size={20}/></button>
+            </div>
+            <div className="mb-4">
+              <label htmlFor="scenario-search" className="block text-sm font-medium text-slate-700 mb-1">Search saved scenarios</label>
+              <div className="relative">
+                <input id="scenario-search" type="search" autoFocus value={scenarioSearch} onChange={e=>setScenarioSearch(e.target.value)}
+                  placeholder="Search by scenario name, client or review date..."
+                  className="w-full px-3 py-2 border border-slate-300 rounded-md focus:ring-2 focus:ring-blue-300"/>
+              </div>
+              <p className="text-xs text-slate-500 mt-1">{filteredScenarios.length} of {scenarios.length} saved scenarios</p>
+            </div>
+            <div className="flex flex-wrap gap-2 mb-4">
+              <input type="text" value={newScenarioName} onChange={(e) => setNewScenarioName(e.target.value)}
+                placeholder={clientName ? `Save as "${clientName}"...` : 'Scenario name...'}
+                className="flex-1 min-w-[180px] px-3 py-2 border border-slate-300 rounded-md"/>
+              <button onClick={saveScenario}
+                className="flex items-center gap-2 px-4 py-2 bg-green-600 text-white rounded-md hover:bg-green-700 font-semibold">
+                <Save size={16}/> Save Current
+              </button>
+              <button onClick={handleImportClick} title="Load a scenario from a downloaded .json file (e.g. from another computer)"
+                className="flex items-center gap-2 px-4 py-2 bg-slate-700 text-white rounded-md hover:bg-slate-800 font-semibold">
+                <FileUp size={16}/> Import from file
+              </button>
+              <input ref={importFileRef} type="file" accept="application/json,.json"
+                onChange={handleImportFile} className="hidden"/>
+              {scenarios.length > 0 && (
+                <button onClick={() => setShowComparePanel(v => !v)}
+                  className="flex items-center gap-2 px-4 py-2 bg-purple-600 text-white rounded-md hover:bg-purple-700 font-semibold">
+                  <GitCompare size={16}/> Compare
+                </button>
+              )}
+            </div>
+            <p className="text-xs text-slate-500 mb-4 -mt-2">
+              {storageMode === 'local' ? 'Scenarios are stored in this browser only.' : 'Scenarios are saved to your configured Supabase database.'} Download a portable backup (the <FileDown size={11} className="inline"/> icon),
+              then use <strong>Import from file</strong> here on the other machine.
+            </p>
+            {scenarios.length === 0 ? (
+              <p className="text-slate-500 italic text-sm">No saved scenarios yet. Save the current state to create one.</p>
+            ) : filteredScenarios.length===0 ? (
+              <p className="text-slate-600 text-sm" role="status">No saved scenarios match “{scenarioSearch}”. Try another client or scenario name.</p>
+            ) : (
+              <div className="space-y-2 max-h-96 overflow-y-auto">
+                {filteredScenarios.map(scn => (
+                  <div key={scn.id} className="flex items-center justify-between p-3 bg-slate-50 rounded-md border border-slate-200">
+                    <div className="flex-1 min-w-0">
+                      <div className="font-semibold truncate">{scn.name}</div>
+                      <div className="text-xs text-slate-500">
+                        Saved {new Date(scn.savedAt).toLocaleString('en-NZ')}
+                        {scn.data.clientName && ` • ${scn.data.clientName}`}
+                        {scn.data.partnerName && ` & ${scn.data.partnerName}`}
+                      </div>
+                    </div>
+                    <div className="flex gap-2 ml-4">
+                      <button onClick={() => loadScenario(scn.id)}
+                        className="px-3 py-1 bg-blue-600 text-white rounded text-sm hover:bg-blue-700">Load</button>
+                      <button type="button" onClick={()=>beginReview(scn.id)} className="px-3 py-1 bg-emerald-700 text-white rounded text-sm hover:bg-emerald-800">Start review</button>
+                      <button onClick={() => downloadScenario(scn)} title="Download this scenario as a backup file"
+                        className="px-2 py-1 bg-slate-600 text-white rounded text-sm hover:bg-slate-700"><FileDown size={14}/></button>
+                      <button onClick={() => deleteScenario(scn.id)}
+                        className="px-2 py-1 bg-red-500 text-white rounded text-sm hover:bg-red-600"><Trash2 size={14}/></button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
           <div className="border-t border-slate-200 pt-4">
             <p className="text-lg text-slate-600">A more intentional approach to wealth.</p>
             <div className="wg-horizons">{HORIZONS.map((b,i) => <div className="wg-horizon" key={b.key}><span>{String(i+1).padStart(2,'0')}</span><div><strong>{b.label}</strong><small>{b.purpose}</small></div></div>)}</div>
@@ -1508,68 +1589,6 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
         </div>
 
         {guided && <GuidedControls step={guidedStep} onStep={goGuidedStep} scenario={snapshot()} context={guidedContext}/>}
-        {/* =============== SCENARIOS PANEL =============== */}
-        {showScenariosPanel && (
-          <div id="saved-scenarios" className="bg-white rounded-lg shadow-lg p-6 mb-6 no-print border-2 border-slate-700">
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="text-xl font-bold text-slate-800">Saved Scenarios</h2>
-              <button aria-label="Close saved scenarios" onClick={() => setShowScenariosPanel(false)} className="text-slate-500 hover:text-slate-700"><X size={20}/></button>
-            </div>
-            <div className="flex flex-wrap gap-2 mb-4">
-              <input type="text" value={newScenarioName} onChange={(e) => setNewScenarioName(e.target.value)}
-                placeholder={clientName ? `Save as "${clientName}"...` : 'Scenario name...'}
-                className="flex-1 min-w-[180px] px-3 py-2 border border-slate-300 rounded-md"/>
-              <button onClick={saveScenario}
-                className="flex items-center gap-2 px-4 py-2 bg-green-600 text-white rounded-md hover:bg-green-700 font-semibold">
-                <Save size={16}/> Save Current
-              </button>
-              <button onClick={handleImportClick} title="Load a scenario from a downloaded .json file (e.g. from another computer)"
-                className="flex items-center gap-2 px-4 py-2 bg-slate-700 text-white rounded-md hover:bg-slate-800 font-semibold">
-                <FileUp size={16}/> Import from file
-              </button>
-              <input ref={importFileRef} type="file" accept="application/json,.json"
-                onChange={handleImportFile} className="hidden"/>
-              {scenarios.length > 0 && (
-                <button onClick={() => setShowComparePanel(v => !v)}
-                  className="flex items-center gap-2 px-4 py-2 bg-purple-600 text-white rounded-md hover:bg-purple-700 font-semibold">
-                  <GitCompare size={16}/> Compare
-                </button>
-              )}
-            </div>
-            <p className="text-xs text-slate-500 mb-4 -mt-2">
-              {storageMode === 'local' ? 'Scenarios are stored in this browser only.' : 'Scenarios are saved to your configured Supabase database.'} Download a portable backup (the <FileDown size={11} className="inline"/> icon),
-              then use <strong>Import from file</strong> here on the other machine.
-            </p>
-            {scenarios.length === 0 ? (
-              <p className="text-slate-500 italic text-sm">No saved scenarios yet. Save the current state to create one.</p>
-            ) : (
-              <div className="space-y-2 max-h-96 overflow-y-auto">
-                {scenarios.map(scn => (
-                  <div key={scn.id} className="flex items-center justify-between p-3 bg-slate-50 rounded-md border border-slate-200">
-                    <div className="flex-1 min-w-0">
-                      <div className="font-semibold truncate">{scn.name}</div>
-                      <div className="text-xs text-slate-500">
-                        Saved {new Date(scn.savedAt).toLocaleString('en-NZ')}
-                        {scn.data.clientName && ` • ${scn.data.clientName}`}
-                        {scn.data.partnerName && ` & ${scn.data.partnerName}`}
-                      </div>
-                    </div>
-                    <div className="flex gap-2 ml-4">
-                      <button onClick={() => loadScenario(scn.id)}
-                        className="px-3 py-1 bg-blue-600 text-white rounded text-sm hover:bg-blue-700">Load</button>
-                      <button type="button" onClick={()=>beginReview(scn.id)} className="px-3 py-1 bg-emerald-700 text-white rounded text-sm hover:bg-emerald-800">Start review</button>
-                      <button onClick={() => downloadScenario(scn)} title="Download this scenario as a backup file"
-                        className="px-2 py-1 bg-slate-600 text-white rounded text-sm hover:bg-slate-700"><FileDown size={14}/></button>
-                      <button onClick={() => deleteScenario(scn.id)}
-                        className="px-2 py-1 bg-red-500 text-white rounded text-sm hover:bg-red-600"><Trash2 size={14}/></button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-
         <div data-guided-step="strategy" hidden={guided && guidedStep !== 'strategy'} className="bg-white border border-blue-200 rounded-lg p-3 mb-4 text-sm">
           <div className="flex flex-wrap items-center justify-between gap-3"><label className="font-semibold">Calculation mode
             <select aria-label="Calculation mode" value={cashflowMode} onChange={e=>setCashflowMode(e.target.value)} className="ml-3 border rounded px-2 py-1 font-normal">
