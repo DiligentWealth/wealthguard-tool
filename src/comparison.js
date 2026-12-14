@@ -3,6 +3,7 @@ import { validateScenario } from './scenarioValidation.js';
 const stable = v => JSON.stringify(v, (_,x) => x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map(k=>[k,x[k]])) : x);
 const groups = [
  ['Spending target',['annualIncome']],
+ ['Inflation assumption',['inflationRate']],
  ['Current investments',['cash','termDeposits','currentInvestments']],
  ['Investment allocations',['allocations','accumulationAllocations']],
  ['Net investment returns',['returns','accumulationReturns']],
@@ -22,7 +23,7 @@ function comparisonInputs(s) {
   const returns=s.returns??{cashSavings:0.25,capitalPreservation:4,incomeGenerator:5,steadyGrowth:5.5,strategicGrowth:7.5};
   return {
     otherIncomeSources:(s.otherIncomeSources||[]).map(({amount,frequency,startYear,endYear,inflate,endWithDeposit})=>({amount,frequency,startYear,endYear:endYear??null,inflate:!!inflate,endWithDeposit:endWithDeposit||''})),
-    annualIncome:s.annualIncome??0,cash:s.cash??0,termDeposits:s.termDeposits??0,
+    annualIncome:s.annualIncome??0,inflationRate:s.inflationRate??2,cash:s.cash??0,termDeposits:s.termDeposits??0,
     currentInvestments:(s.currentInvestments||[]).filter(x=>x.amount>0).map(x=>({kiwiSaverMember:x.id===1?'client':x.id===2?'partner':null,amount:x.amount})).sort((a,b)=>stable(a).localeCompare(stable(b))),
     allocations:s.allocations??{cashSavings:3,termDeposit:12,incomePortfolio:30,balancedPortfolio:30,growthPortfolio:25},
     accumulationAllocations:s.accumulationAllocations??{cashSavings:10,balancedPortfolio:45,growthPortfolio:45},
