@@ -2,6 +2,21 @@ import React, {useMemo, useState} from 'react';
 import {LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer} from 'recharts';
 import {buildPlanningPreview} from './planningPreview';
 const money = n => new Intl.NumberFormat('en-NZ',{style:'currency',currency:'NZD',maximumFractionDigits:0}).format(n || 0);
+function LumpSumPreviewEditor({title,items,onChange,retirement,maxYear}) {
+  const edit=(id,key,val)=>onChange(items.map(item=>item.id===id?{...item,[key]:val}:item));
+  const add=()=>onChange([...items,{id:Date.now()+Math.floor(Math.random()*10000),label:'',type:'deposit',amount:0,[retirement?'yearFromRetirement':'year']:0}]);
+  return <div className="border border-slate-200 rounded-lg p-3 min-w-0">
+    <div className="flex justify-between gap-2 items-center mb-2"><h4 className="font-semibold text-sm">{title}</h4><button type="button" onClick={add} className="px-2 py-1 rounded bg-blue-700 text-white text-xs">+ Add event</button></div>
+    {items.length===0&&<p className="text-xs text-slate-500">No events currently included.</p>}
+    {items.map(item=><div key={item.id} className="grid grid-cols-2 sm:grid-cols-12 gap-2 mb-3 items-end bg-slate-50 p-2 rounded">
+      <label className="text-xs sm:col-span-4">Description<input aria-label={title+' description'} value={item.label||''} onChange={e=>edit(item.id,'label',e.target.value)} className="w-full border rounded p-1"/></label>
+      <label className="text-xs sm:col-span-2">{retirement?'Years after retirement':'Year from today'}<input aria-label={title+' year'} type="number" min="0" max={Math.max(0,maxYear)} step="1" value={item[retirement?'yearFromRetirement':'year']} onChange={e=>edit(item.id,retirement?'yearFromRetirement':'year',Math.max(0,Math.round(Number(e.target.value))))} className="w-full border rounded p-1"/></label>
+      <label className="text-xs sm:col-span-3">Amount ($)<input aria-label={title+' amount'} type="number" min="0" step="1000" value={item.amount} onChange={e=>edit(item.id,'amount',Math.max(0,Number(e.target.value)))} className="w-full border rounded p-1"/></label>
+      <label className="text-xs sm:col-span-2">Type<select aria-label={title+' type'} value={item.type} onChange={e=>edit(item.id,'type',e.target.value)} className="w-full border rounded p-1"><option value="deposit">Deposit</option><option value="withdrawal">Withdrawal</option></select></label>
+      <button type="button" aria-label={'Remove '+title+' event'} onClick={()=>onChange(items.filter(x=>x.id!==item.id))} className="text-xs text-red-700 underline sm:col-span-1 pb-2">Remove</button>
+    </div>)}
+  </div>;
+}
 function AgeControl({id,name,value,min,onChange}) {
   return <div><label className="block text-sm font-medium mb-2" htmlFor={`preview-age-${id}`}>{name} retirement age</label>
     <div className="flex items-center gap-2">
@@ -20,7 +35,7 @@ export default function ProjectionExplorer({reference,onApply,onClose}) {
   const partnerRetirement = reference.partnerRetirementAge ?? ((reference.partnerAge??60)+clientYears);
   const result = useMemo(()=>{try{return {data:buildPlanningPreview(reference,changes)};}catch(error){return {error:error.message};}},[reference,changes]);
   const p=result.data;
-  const chart=p?.chart.map(row=>({...row,reference:row.reference/(today?1.02**row.year:1),preview:row.preview/(today?1.02**row.year:1)}));
+  const chart=p?.chart.map(row=>({...row,reference:row.reference/(today?(1+(reference.inflationRate??2)/100)**row.year:1),preview:row.preview/(today?(1+value('inflationRate',2)/100)**row.year:1)}));
   const changed=p && Object.keys(changes).some(key=>changes[key] !== reference[key]);
   const ageLabel=year=>`Year ${year} · age ${(reference.clientAge??60)+Number(year)}${joint?' / '+((reference.partnerAge??60)+Number(year)):''}`;
   return <section className="wg-projection-explorer no-print" aria-label="Planning comparison preview">
@@ -30,6 +45,13 @@ export default function ProjectionExplorer({reference,onApply,onClose}) {
       <AgeControl id="client" name={reference.clientName || 'Client'} value={value('retirementAge',65)} min={Math.min(reference.clientAge??60,reference.retirementAge??65)} onChange={v=>set('retirementAge',v)}/>
       {joint && <AgeControl id="partner" name={reference.partnerName || 'Partner'} value={value('partnerRetirementAge',partnerRetirement)} min={Math.min(reference.partnerAge??60,partnerRetirement)} onChange={v=>set('partnerRetirementAge',v)}/>}
       <label className="text-sm font-medium">Annual spending, including NZ Super<input aria-label="Preview annual spending" type="number" min="0" max="1000000000000" step="1000" value={value('annualIncome',0)} onChange={e=>set('annualIncome',Math.max(0,Number(e.target.value)))} className="block border rounded-md p-2 mt-2 w-full"/><span className="text-xs text-slate-500 font-normal">Today’s dollars</span></label>
+    </div>
+    <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
+      <label className="text-sm font-medium">Annual inflation (%)<input aria-label="Preview inflation percent" type="number" min="0" max="20" step="0.25" value={value('inflationRate',2)} onChange={e=>set('inflationRate',Math.max(0,Math.min(20,Number(e.target.value))))} className="block border rounded p-2 mt-2 w-full"/></label>
+    </div>
+    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-5">
+      <LumpSumPreviewEditor title="Pre-retirement deposits / withdrawals" items={value('accumulationLumpSums',[])} onChange={v=>set('accumulationLumpSums',v)} maxYear={Math.max(0,clientYears-1)} retirement={false}/>
+      <LumpSumPreviewEditor title="Post-retirement deposits / withdrawals" items={value('retirementLumpSums',[])} onChange={v=>set('retirementLumpSums',v)} maxYear={Math.max(0,(reference.projectionYears??30)-1)} retirement={true}/>
     </div>
     <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
       <div className="wg-preview-option"><label className="flex items-center gap-2 text-sm font-medium"><input type="checkbox" checked={value('incomeReductionEnabled',false)} onChange={e=>set('incomeReductionEnabled',e.target.checked)}/>Reduced income later in retirement</label>
