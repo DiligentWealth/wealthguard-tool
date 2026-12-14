@@ -3203,7 +3203,7 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
             </div>}
             <p className="text-xs text-slate-600">Save the updated review as a separate scenario; the original saved plan remains unchanged.</p>
           </div>
-          {reviewNotice && <p role="status" className="text-sm bg-amber-50 text-amber-900 p-3 rounded mb-3">{reviewNotice}</p>
+          {reviewNotice && <p role="status" className="text-sm bg-amber-50 text-amber-900 p-3 rounded mb-3">{reviewNotice}</p>}
           {selectedOverlay && !overlayIdentityMatches && <p role="alert" className="text-sm text-amber-800 mb-3">The saved scenario belongs to a different client or household. Select a matching client to overlay.</p>}
           {overlayResult?.error && <p role="alert" className="text-sm text-amber-800 mb-3">Saved plan could not be projected: {overlayResult.error}</p>}
           {overlayResult?.summary && overlayElapsed!==null && <p className="text-xs text-slate-600 mb-3">Dashed orange: {overlayResult.name}, forecast dated {overlayResult.sourceDate}. Comparing to review dated {reviewDate}; original expected balances are interpolated by elapsed calendar time and expressed at the new review date. The blue/dark line uses the updated balances. Differences may include deposits, withdrawals, fees and market returns; they are not a performance attribution.</p>}
