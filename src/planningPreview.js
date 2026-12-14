@@ -4,7 +4,7 @@ import { retirementTimeline } from './engine.js';
 
 export const PREVIEW_FIELDS = ['retirementAge','partnerRetirementAge','annualIncome',
   'incomeReductionEnabled','incomeReductionAfterYears','incomeReductionPercent',
-  'agedCareEnabled','agedCareAnnualCost','badFirstYearEnabled'];
+  'agedCareEnabled','agedCareAnnualCost','badFirstYearEnabled','inflationRate','accumulationLumpSums','retirementLumpSums'];
 export function firstRetirementYear(s) {
   const clientYears = Math.max(0,(s.retirementAge ?? 65)-(s.clientAge ?? 60));
   const partnerYears = Math.max(0,(s.partnerRetirementAge ?? ((s.partnerAge ?? 60)+clientYears))-(s.partnerAge ?? 60));

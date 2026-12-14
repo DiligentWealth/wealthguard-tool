@@ -9,14 +9,14 @@ import {
   PieChart, Pie, Cell, ComposedChart, Area, BarChart, Bar
 } from 'recharts';
 import { Download, Save, FolderOpen, Trash2, Plus, X, Sparkles, AlertTriangle, Dices, FileDown, FileUp, GitCompare } from 'lucide-react';
-import { SUPER_RATES_NET_M, SUPER_RATES_GROSS } from './scenarioSummary';
+import { SUPER_RATES_NET_M, SUPER_RATES_GROSS, computeScenarioSummary } from './scenarioSummary';
 import { QUARTERLY_RULES_TEXT } from './quarterlyRules';
 import { buildComparison } from './comparison';
 import { HORIZONS, brandAsset } from './brand';
 import { buildReportHTML, loadReportAssets } from './report';
 import { validateScenario } from './scenarioValidation';
 import { supabase, storageMode } from './supabaseClient';
-import { runSimulation, runMonteCarlo, normaliseAllocations, isPlanFunded, solveMaxIncome, makeKiwiSaverPools, annualKiwiSaver, retirementTimeline } from './engine';
+import { runSimulation, runMonteCarlo, normaliseAllocations, isPlanFunded, solveMaxIncome, reserveIncomeGapToday, makeKiwiSaverPools, annualKiwiSaver, retirementTimeline } from './engine';
 
 export { computeScenarioSummary } from './scenarioSummary';
 
@@ -24,7 +24,6 @@ export { computeScenarioSummary } from './scenarioSummary';
 // CONSTANTS
 // =============================================================================
 
-const INFLATION_RATE = 0.02;
 
 // Default annual volatility (standard deviation, %) for the market-exposed buckets.
 // Cash & Capital Preservation are contractual and carry no volatility.
@@ -232,6 +231,7 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
   // --- Super settings ---
   const [useGrossSuper, setUseGrossSuper] = useState(false); // default Net (M)
   const [inflateSuper, setInflateSuper]   = useState(true);
+  const [inflationRate, setInflationRate] = useState(2); // percent per annum, saved per scenario
   // Marks someone as never receiving NZ Super regardless of age — e.g. residency
   // requirements not met. Defaults to eligible (false = not ineligible = eligible).
   const [clientSuperIneligible, setClientSuperIneligible] = useState(false);
@@ -392,6 +392,7 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
   const [projectionNotice, setProjectionNotice] = useState('');
   const [newScenarioName, setNewScenarioName] = useState('');
   const [showComparePanel, setShowComparePanel] = useState(false);
+  const [overlayScenarioId, setOverlayScenarioId] = useState('');
   const [compareIdA, setCompareIdA] = useState('current');
   const [compareIdB, setCompareIdB] = useState('');
   const [compareIdC, setCompareIdC] = useState('');
@@ -615,7 +616,7 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
 
   // Super at age 65 — shown separately per person if joint with different ages.
   // Each figure is the household's annual super entitlement when THAT person reaches 65,
-  // inflated from today at 2% p.a.
+  // inflated from today at the scenario's inflation assumption
   const superAt65Details = useMemo(() => {
     const rates = useGrossSuper ? SUPER_RATES_GROSS : SUPER_RATES_NET_M;
     const yearsToClient65  = Math.max(0, 65 - clientAge);
@@ -627,14 +628,14 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
     const clientHouseholdTodayRate = clientSuperIneligible ? 0 : (isJoint
       ? ((partnerAgeAtClient65 >= 65 && !partnerSuperIneligible) ? rates.couple_both_each * 2 * 26 : rates.couple_one * 26)
       : rates[livingSituation] * 26);
-    const clientSuperFV = clientHouseholdTodayRate * (inflateSuper ? Math.pow(1 + INFLATION_RATE, yearsToClient65) : 1);
+    const clientSuperFV = clientHouseholdTodayRate * (inflateSuper ? Math.pow(1 + (inflationRate/100), yearsToClient65) : 1);
 
     // Household super when partner hits 65 — client's age at that point determines rate
     const clientAgeAtPartner65 = clientAge + yearsToPartner65;
     const partnerHouseholdTodayRate = partnerSuperIneligible ? 0 : (isJoint
       ? ((clientAgeAtPartner65 >= 65 && !clientSuperIneligible) ? rates.couple_both_each * 2 * 26 : rates.couple_one * 26)
       : 0);
-    const partnerSuperFV = partnerHouseholdTodayRate * (inflateSuper ? Math.pow(1 + INFLATION_RATE, yearsToPartner65) : 1);
+    const partnerSuperFV = partnerHouseholdTodayRate * (inflateSuper ? Math.pow(1 + (inflationRate/100), yearsToPartner65) : 1);
 
     return {
       yearsToClient65,
@@ -644,7 +645,7 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
       // True when the client and partner reach 65 in different years (i.e. different ages today)
       ageGap: isJoint && clientAge !== partnerAge
     };
-  }, [clientAge, partnerAge, isJoint, useGrossSuper, livingSituation, clientSuperIneligible, partnerSuperIneligible, inflateSuper]);
+  }, [clientAge, partnerAge, isJoint, useGrossSuper, livingSituation, clientSuperIneligible, partnerSuperIneligible, inflateSuper, inflationRate]);
 
   // --- Simulation ---
   const lockedKiwiSaver = useMemo(() => makeKiwiSaverPools(currentInvestments, clientAge, partnerAge, isJoint,
@@ -662,7 +663,7 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
     agedCareEnabled, agedCareStartYear, agedCareAnnualCost, agedCareDurationYears,
     badFirstYearEnabled, badFirstYearShockPercent,
     accumulationLumpSums, retirementLumpSums, otherIncomeSources, getSuperForYear, inflateSuper,
-    cashMonths: recSettings.cashMonths, cashflowMode
+    cashMonths: recSettings.cashMonths, cashflowMode, inflationRate: inflationRate/100
   }), [lockedKiwiSaver, totalPortfolio, allocations, accumulationAllocations, returns,
       accumulationReturns,
       yearsUntilRetirement, yearsUntilClientRetirement, yearsUntilPartnerRetirement,
@@ -673,7 +674,7 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
       agedCareEnabled, agedCareStartYear, agedCareAnnualCost, agedCareDurationYears,
       badFirstYearEnabled, badFirstYearShockPercent,
       accumulationLumpSums, retirementLumpSums, otherIncomeSources, getSuperForYear, inflateSuper,
-      recSettings.cashMonths, cashflowMode]);
+      recSettings.cashMonths, cashflowMode, inflationRate]);
 
   const projectionData = useMemo(
     () => runSimulation({ ...simulationParams, annualIncome }),
@@ -688,9 +689,10 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
   }, [simulationParams, legacyTarget]);
 
   const firstYearWorkingIncome = (yearsUntilRetirement < yearsUntilClientRetirement ? clientWorkingIncome : 0) + (isJoint && yearsUntilRetirement < yearsUntilPartnerRetirement ? partnerWorkingIncome : 0);
-  const firstYearSuperToday = inflateSuper ? superAtRetirement : superAtRetirement / Math.pow(1.02, yearsUntilRetirement);
-  const firstYearOtherIncomeToday = otherIncomeForYear(simulationParams,yearsUntilRetirement) / Math.pow(1.02,yearsUntilRetirement);
+  const firstYearSuperToday = inflateSuper ? superAtRetirement : superAtRetirement / Math.pow(1+inflationRate/100, yearsUntilRetirement);
+  const firstYearOtherIncomeToday = otherIncomeForYear(simulationParams,yearsUntilRetirement,inflationRate/100) / Math.pow(1+inflationRate/100,yearsUntilRetirement);
   const firstYearDrawdown = Math.max(0, annualIncome - firstYearWorkingIncome - firstYearSuperToday - firstYearOtherIncomeToday);
+  const safetyBucketIncomeGap = reserveIncomeGapToday(projectionData,yearsUntilRetirement,yearsUntilFullRetirement,projectionYears,firstYearDrawdown,inflationRate/100);
   const maxSustainableDrawdown = Math.max(0, maxSustainableIncome - firstYearWorkingIncome - firstYearSuperToday - firstYearOtherIncomeToday);
 
   // Keep the range anchored to the adviser-entered amount, not slider changes.
@@ -794,7 +796,9 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
     const portfolio = cashflowMode === 'quarterly' ? (projectionData.find(d=>d.year===yearsUntilRetirement)?.allocationBaseTotal || 0) : accessibleAtRetirement;
     if (portfolio <= 0 || annualIncome <= 0) return;
     // Inflate today's required income to the first year of retirement
-    const expensesAtRetirement = (cashflowMode === 'quarterly' ? firstYearDrawdown : annualIncome) * Math.pow(1 + 0.02, yearsUntilRetirement);
+    // Use the largest income gap in the first ten retirement years, including
+    // the point when the second person stops working.
+    const expensesAtRetirement = (cashflowMode === 'quarterly' ? safetyBucketIncomeGap : annualIncome) * Math.pow(1+inflationRate/100,yearsUntilRetirement);
     const cashAmt = expensesAtRetirement * (recSettings.cashMonths / 12);
     const tdAmt   = expensesAtRetirement * recSettings.tdYears;
 
@@ -832,7 +836,7 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
           incomeReductionEnabled, incomeReductionAfterYears, incomeReductionPercent,
           agedCareEnabled, agedCareStartYear, agedCareAnnualCost, agedCareDurationYears,
           accumulationLumpSums, retirementLumpSums, otherIncomeSources, getSuperForYear, inflateSuper,
-          cashMonths: recSettings.cashMonths, cashflowMode,
+          cashMonths: recSettings.cashMonths, cashflowMode, inflationRate: inflationRate/100,
           downYearThreshold: mcSettings.downYearThreshold
         };
         const n = Math.max(100, Math.min(5000, Math.round(mcSettings.numSims) || 1000));
@@ -865,7 +869,7 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
   // Scenario management
   const snapshot = () => ({
     cashflowMode, clientName, partnerName, clientAge, partnerAge, retirementAge, partnerRetirementAge,
-    livingSituation, useGrossSuper, inflateSuper, clientSuperIneligible, partnerSuperIneligible,
+    livingSituation, useGrossSuper, inflateSuper, inflationRate, clientSuperIneligible, partnerSuperIneligible,
     currentInvestments, cash, termDeposits, cashBucket, termDepositsBucket,
     projectionYears, annualIncome, contributionAmount, contributionFrequency, clientWorkingIncome, partnerWorkingIncome,
     ksEnabled, clientSalary, partnerSalary, clientEsctRate, partnerEsctRate,
@@ -934,6 +938,7 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
     setLivingSituation(s.livingSituation ?? 'single_shared');
     setUseGrossSuper(s.useGrossSuper ?? false);
     setInflateSuper(s.inflateSuper ?? true);
+    setInflationRate(s.inflationRate ?? 2);
     setClientSuperIneligible(s.clientSuperIneligible ?? false);
     setPartnerSuperIneligible(s.partnerSuperIneligible ?? false);
     setCurrentInvestments(restoredInvestments);
@@ -1160,7 +1165,7 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
   const toTodaysDollars = (data) => {
     let cumulativeReal = 0;
     return data.map((d) => {
-      const factor = Math.pow(1 + INFLATION_RATE, d.year);
+      const factor = Math.pow(1 + (inflationRate/100), d.year);
       const deflate = (v) => Math.round((v || 0) / factor);
       const drawdownActualReal = deflate(d.drawdownActual);
       const openingCumulativeReal = cumulativeReal;
@@ -1186,6 +1191,30 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
   };
   const displayProjectionData = showTodaysDollars ? toTodaysDollars(projectionData) : projectionData;
 
+  // Historical plans are aligned by the client's age, not scenario-year zero.
+  // This lets advisers compare the current projection against one captured when
+  // the same client was younger, without changing either saved scenario.
+  const selectedOverlay = scenarios.find(x=>x.id===overlayScenarioId);
+  const overlayIdentityMatches = !selectedOverlay || (
+    (selectedOverlay.data.clientName||'').trim().toLowerCase()===(clientName||'').trim().toLowerCase() &&
+    (selectedOverlay.data.partnerName||'').trim().toLowerCase()===(partnerName||'').trim().toLowerCase()
+  );
+  const overlayResult = useMemo(()=>{
+    if (!selectedOverlay || !overlayIdentityMatches) return null;
+    try {
+      const summary = computeScenarioSummary(selectedOverlay.data,{calculateIncomeCeiling:false});
+      return {summary, name:selectedOverlay.name, savedAt:selectedOverlay.savedAt,
+        byAge:new Map(summary.projectionData.map((d,i)=>[summary.clientAge+i,d.Total]))};
+    } catch (e) {return {error:e.message};}
+  },[selectedOverlay,overlayIdentityMatches]);
+  const chartProjectionData = overlayResult?.byAge ? displayProjectionData.map(d=>{
+    const age=clientAge+d.year;
+    const prior=overlayResult.byAge.get(age);
+    const historicalInflation=(selectedOverlay.data.inflationRate??2)/100;
+    const historicalYear=age-overlayResult.summary.clientAge;
+    return {...d,'Previous Plan':prior==null?null:Math.round(prior/(showTodaysDollars?Math.pow(1+historicalInflation,historicalYear):1))};
+  }) : displayProjectionData;
+
   // Drawdown chart data — built from the (possibly deflated) display projection so the
   // two charts always agree on which dollar basis they're showing.
   const drawdownChartData = displayProjectionData.map(d => ({
@@ -1199,7 +1228,7 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
 
   // Same today's-dollars treatment for the Monte Carlo fan chart's percentile bands.
   const toTodaysDollarsBands = (bands) => bands.map((b) => {
-    const factor = Math.pow(1 + INFLATION_RATE, b.year);
+    const factor = Math.pow(1 + (inflationRate/100), b.year);
     const d = (v) => Math.round((v || 0) / factor);
     const p10 = d(b.p10), p25 = d(b.p25), p50 = d(b.p50), p75 = d(b.p75), p90 = d(b.p90);
     return { year: b.year, p10, p25, p50, p75, p90, base: p10, band10_25: p25 - p10, band25_75: p75 - p25, band75_90: p90 - p75 };
@@ -1517,7 +1546,7 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
               <option value="annual">Annual Income Model</option>
             </select>
           </label><button type="button" aria-expanded={showCalculationDetails} aria-controls="calculation-details" onClick={()=>setShowCalculationDetails(v=>!v)} className="text-xs text-slate-600 underline">{showCalculationDetails?'Hide planning basis':'Show planning basis'}</button></div>
-          <div id="calculation-details" hidden={!showCalculationDetails} className="mt-3"><p><strong>Planning basis:</strong> Income and care costs are entered in today's NZD and inflated from today at 2% p.a. Returns must be net of all fund, platform and advice fees and investment tax. {cashflowMode === 'quarterly' ? 'Retirement spending is paid monthly, with quarterly Cash Savings transfers. Contributions and one-off payments remain at the start of their selected model year. Annual returns are converted to effective monthly rates; annual simulated market paths are smoothed within each year.' : 'The projection uses annual steps: contributions and one-off deposits or withdrawals are applied at the start of the selected year, followed by investment returns and then regular retirement spending.'}</p>
+          <div id="calculation-details" hidden={!showCalculationDetails} className="mt-3"><p><strong>Planning basis:</strong> Income and care costs are entered in today's NZD and inflated from today at {inflationRate}% p.a. Returns must be net of all fund, platform and advice fees and investment tax. {cashflowMode === 'quarterly' ? 'Retirement spending is paid monthly, with quarterly Cash Savings transfers. Contributions and one-off payments remain at the start of their selected model year. Annual returns are converted to effective monthly rates; annual simulated market paths are smoothed within each year.' : 'The projection uses annual steps: contributions and one-off deposits or withdrawals are applied at the start of the selected year, followed by investment returns and then regular retirement spending.'}</p>
           <p className="mt-2">KiwiSaver stays locked until each person's age 65 and uses the accumulation strategy until then. Household retirement spending starts when the first person retires. Enter net working income available for household spending to offset the drawdown until that person also retires; blank amounts mean no wage offset. Cash and term-deposit returns are fixed assumptions, not guarantees.</p>
           {cashflowMode === 'quarterly' ? <p className="mt-2">{QUARTERLY_RULES_TEXT}</p> : <p className="mt-2"><strong>Bucket replenishment:</strong> Quarterly Cash Savings top-ups in the strategy are approximated by one annual refill in this projection. After regular spending, Cash Savings is refilled from Income Generator first, then the growth buckets if needed. Income Generator is then topped up towards its initial retirement target from Steady Growth and Strategic Long Term Growth, using their available balances rather than only that year's gains. These top-ups are skipped in modelled down years.</p> }
           </div>
@@ -1643,7 +1672,7 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
               </label>
               <label className="flex items-center gap-2 cursor-pointer">
                 <input type="checkbox" checked={inflateSuper} onChange={(e) => setInflateSuper(e.target.checked)}/>
-                Inflate super at CPI (2% p.a.)
+                Inflate super at the scenario rate ({inflationRate}% p.a.)
               </label>
               <span className="text-slate-500 text-xs">
                 Rates effective 1 April 2026 • {useGrossSuper ? 'Gross' : 'Net (M tax code)'}
@@ -1832,6 +1861,12 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
         {/* =============== RETIREMENT PLANNING =============== */}
         <div data-guided-step="income" hidden={guided && guidedStep !== 'income'} id="sec-planning" className="bg-white rounded-lg shadow-lg p-6 mb-6 no-print nav-anchor">
           <h2 className="text-xl font-bold text-slate-800 mb-4">Retirement Planning</h2>
+           <div className="flex flex-wrap items-center gap-3 mb-5 text-sm p-3 bg-slate-50 border border-slate-200 rounded-lg">
+             <label htmlFor="scenario-inflation" className="font-semibold">Annual inflation assumption (%)</label>
+             <input id="scenario-inflation" type="number" min="0" max="20" step="0.25" value={inflationRate}
+               onChange={e=>setInflationRate(Math.max(0,Math.min(20,Number(e.target.value))))} className="w-24 border border-slate-300 rounded-md p-2"/>
+             <span className="text-xs text-slate-500">Applies to spending, enabled NZ Super inflation, working income, other income with inflation enabled, and real-value charts. Default 2%.</span>
+           </div>
           <GuidedOptional guided={guided} title="Other retirement income: rent, pensions and other sources" defaultExpanded={otherIncomeSources.length > 0} hidden={false}><OtherIncomeEditor sources={otherIncomeSources} onChange={setOtherIncomeSources} settings={{yearsUntilRetirement,accumulationLumpSums,retirementLumpSums}} clientAge={clientAge} partnerAge={partnerAge} isJoint={isJoint}/></GuidedOptional>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -1883,11 +1918,11 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
             <h3 className="font-semibold text-slate-800 mb-2">Income While One Person Is Still Working</h3>
             <p className="text-xs text-slate-600 mb-3">Enter annual take-home income available for household spending, after tax and KiwiSaver deductions, in today's NZD. This is separate from gross salary used to calculate KiwiSaver contributions. It offsets the household income target until that person's retirement date. Leave at zero to model the full gap from investments and NZ Super.</p>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 no-print">
-              <div><label className="block text-sm mb-1">Client Net Working Income</label><MoneyInput value={clientWorkingIncome} onChange={setClientWorkingIncome} className="w-full p-2 border rounded"/></div>
-              {isJoint && <div><label className="block text-sm mb-1">Partner Net Working Income</label><MoneyInput value={partnerWorkingIncome} onChange={setPartnerWorkingIncome} className="w-full p-2 border rounded"/></div>}
+              <div><label className="block text-sm mb-1">{clientName.trim() || 'Client'} — Net Working Income</label><MoneyInput value={clientWorkingIncome} onChange={setClientWorkingIncome} className="w-full p-2 border rounded"/></div>
+              {isJoint && <div><label className="block text-sm mb-1">{partnerName.trim() || 'Partner'} — Net Working Income</label><MoneyInput value={partnerWorkingIncome} onChange={setPartnerWorkingIncome} className="w-full p-2 border rounded"/></div>}
             </div>
             <p className="text-sm mt-3">First retirement: year {yearsUntilRetirement} (client age {clientAge + yearsUntilRetirement}{isJoint && ` / partner age ${partnerAge + yearsUntilRetirement}`}). {isJoint && <>Both retired: year {yearsUntilFullRetirement} (ages {clientAge + yearsUntilFullRetirement} / {partnerAge + yearsUntilFullRetirement}).</>}</p>
-            <p className="text-xs mt-2">Working-income assumptions: client ${Math.round(clientWorkingIncome).toLocaleString()}/yr{isJoint && `; partner $${Math.round(partnerWorkingIncome).toLocaleString()}/yr`}. Income and care event years are measured from first retirement. The horizon ends at client age {clientAge+yearsUntilRetirement+projectionYears}{isJoint && ` / partner age ${partnerAge+yearsUntilRetirement+projectionYears}` }.</p>
+            <p className="text-xs mt-2">Working-income assumptions: {clientName.trim() || 'Client'} ${Math.round(clientWorkingIncome).toLocaleString()}/yr{isJoint && `; ${partnerName.trim() || 'Partner'} ${Math.round(partnerWorkingIncome).toLocaleString()}/yr`}. Income and care event years are measured from first retirement. The horizon ends at client age {clientAge+yearsUntilRetirement+projectionYears}{isJoint && ` / partner age ${partnerAge+yearsUntilRetirement+projectionYears}` }.</p>
           </div>
 
           {/* KiwiSaver contributions (percentage-based, from salary) */}
@@ -2585,9 +2620,9 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
                 </div>
                 <p className="text-xs text-slate-500 mt-2">
                   {yearsUntilRetirement > 0 ? (
-                    <>At retirement (with 2% CPI): Cash ≈ ${((cashflowMode === 'quarterly' ? firstYearDrawdown : annualIncome) * Math.pow(1.02, yearsUntilRetirement) * recSettings.cashMonths / 12).toLocaleString(undefined, {maximumFractionDigits: 0})} • TD ≈ ${((cashflowMode === 'quarterly' ? firstYearDrawdown : annualIncome) * Math.pow(1.02, yearsUntilRetirement) * recSettings.tdYears).toLocaleString(undefined, {maximumFractionDigits: 0})}</>
+                    <>At retirement (with {inflationRate}% inflation, using the peak near-term retirement income gap): Cash ≈ ${(safetyBucketIncomeGap * Math.pow(1+inflationRate/100, yearsUntilRetirement) * recSettings.cashMonths / 12).toLocaleString(undefined, {maximumFractionDigits: 0})} • TD ≈ ${(safetyBucketIncomeGap * Math.pow(1+inflationRate/100, yearsUntilRetirement) * recSettings.tdYears).toLocaleString(undefined, {maximumFractionDigits: 0})}</>
                   ) : (
-                    <>Cash ≈ ${((cashflowMode === 'quarterly' ? firstYearDrawdown : annualIncome) * recSettings.cashMonths / 12).toLocaleString(undefined, {maximumFractionDigits: 0})} • TD ≈ ${((cashflowMode === 'quarterly' ? firstYearDrawdown : annualIncome) * recSettings.tdYears).toLocaleString(undefined, {maximumFractionDigits: 0})}</>
+                    <>Cash ≈ ${((cashflowMode === 'quarterly' ? safetyBucketIncomeGap : annualIncome) * recSettings.cashMonths / 12).toLocaleString(undefined, {maximumFractionDigits: 0})} • TD ≈ ${((cashflowMode === 'quarterly' ? safetyBucketIncomeGap : annualIncome) * recSettings.tdYears).toLocaleString(undefined, {maximumFractionDigits: 0})}</>
                   )}
                 </p>
               </div>
@@ -2701,7 +2736,7 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
           <p className="text-xs opacity-75 mt-4">
             Estimated maximum total annual retirement spending in today’s dollars, including NZ Super, working income and other income entered for the relevant years. The model checks funding over the full {projectionYears}-year retirement under the selected bucket rules and net return assumptions.
             {legacyTarget > 0 ? <> It also allows for at least <strong>${Math.round(legacyTarget).toLocaleString()}</strong> remaining at the end of the projection.</> : ''}
-            Spending increases by 2% each year; NZ Super follows your selected inflation setting. This is a fixed-return estimate, not a guaranteed income or a probability of success. Review the Monte Carlo results for variation in market outcomes.
+            Spending increases by {inflationRate}% each year; NZ Super follows your selected inflation setting. This is a fixed-return estimate, not a guaranteed income or a probability of success. Review the Monte Carlo results for variation in market outcomes.
             {agedCareEnabled ? ` The aged care provision from retirement year ${agedCareStartYear} is included.` : ''}
           </p>
         </div>
@@ -3100,6 +3135,17 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
           {projectionNotice && <p role="status" className="no-print text-sm text-slate-700 mb-3">{projectionNotice}</p>}
           {projectionReference && <ProjectionExplorer reference={projectionReference} onClose={()=>setProjectionReference(null)} onApply={input=>{restore(input);setProjectionNotice('Preview applied to the calculator. Save it as a scenario to keep these changes.');}}/>}
           <div hidden={!!projectionReference}>
+          <div className="no-print mb-4 flex flex-wrap items-center gap-3 bg-blue-50 p-3 border border-blue-200 rounded-lg text-sm">
+            <label htmlFor="historical-scenario-overlay" className="font-semibold">Overlay previous saved plan</label>
+            <select id="historical-scenario-overlay" value={overlayScenarioId} onChange={e=>setOverlayScenarioId(e.target.value)} className="border border-slate-300 rounded p-2 flex-1 min-w-[180px]">
+              <option value="">None — current plan only</option>
+              {scenarios.map(scn=><option key={scn.id} value={scn.id}>{scn.name}</option>)}
+            </select>
+            {overlayScenarioId && <button type="button" className="text-blue-800 underline" onClick={()=>setOverlayScenarioId('')}>Remove overlay</button>}
+          </div>
+          {selectedOverlay && !overlayIdentityMatches && <p role="alert" className="text-sm text-amber-800 mb-3">The saved scenario belongs to a different client or household. Select a matching client to overlay.</p>}
+          {overlayResult?.error && <p role="alert" className="text-sm text-amber-800 mb-3">Saved plan could not be projected: {overlayResult.error}</p>}
+          {overlayResult?.byAge && <p className="text-xs text-slate-600 mb-3">Dashed orange line: {overlayResult.name} (saved {new Date(overlayResult.savedAt).toLocaleDateString('en-NZ')}). Values align by client age, not by date; these are two forecasts under different assumptions, not an actual performance calculation.</p>}
           {/* Display & stress-test toggles */}
           <div className="no-print flex flex-wrap gap-3 mb-4">
             <label className="flex items-center gap-2 cursor-pointer text-sm bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
@@ -3170,7 +3216,7 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
           </div>
 
           <PrintableChart screenHeight={420} printHeight={330}>
-            <LineChart data={displayProjectionData} margin={{left:40, right:20, top:5, bottom:10}}>
+            <LineChart data={chartProjectionData} margin={{left:40, right:20, top:5, bottom:10}}>
               <CartesianGrid strokeDasharray="3 3"/>
               <XAxis dataKey="year" tick={<AgeTick/>} height={45} interval={tickInterval}/>
               <YAxis tickFormatter={(v) => `$${(v/1000).toLocaleString()}k`} width={80}/>
@@ -3178,6 +3224,7 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
               <Legend wrapperStyle={{paddingTop: '10px'}}/>
               <Line isAnimationActive={false} type="monotone" dataKey="lockedKiwiSaver" name="Locked KiwiSaver" stroke="#64748b" strokeWidth={2} strokeDasharray="4 4" dot={false}/>
               <Line isAnimationActive={false} type="monotone" dataKey="Total" stroke="#17243D" strokeWidth={3} dot={false}/>
+              {overlayResult?.byAge && <Line isAnimationActive={false} type="monotone" dataKey="Previous Plan" name="Previous saved plan" stroke="#c07820" strokeDasharray="8 5" strokeWidth={3} dot={false} connectNulls={false}/>}
               <Line isAnimationActive={false} type="monotone" dataKey="Cash Savings" stroke="#eab308" strokeWidth={2} dot={false}/>
               <Line isAnimationActive={false} type="monotone" dataKey="Capital Preservation" stroke="#f97316" strokeWidth={2} dot={false}/>
               <Line isAnimationActive={false} type="monotone" dataKey="Income Generator" stroke="#22c55e" strokeWidth={2} dot={false}/>
@@ -3214,7 +3261,7 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
             </LineChart>
           </PrintableChart>
           <p className="text-xs mt-3 text-slate-500 no-print">
-            Required = income gap needed each year. Annual = what the portfolio was actually able to provide (capped if funds run out). Both income and super inflate at 2% p.a.
+            Required = income gap needed each year. Annual = what the portfolio was actually able to provide (capped if funds run out). Income and enabled NZ Super inflation use the scenario rate of {inflationRate}% p.a.
           </p>
         </div>
 
