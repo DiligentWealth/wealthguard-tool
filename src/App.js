@@ -3111,15 +3111,15 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
 
           {cashflowMode === 'quarterly' ? <div className="space-y-3 text-sm text-slate-700">
             <p>{QUARTERLY_RULES_TEXT}</p>
-            <p>Cash and term-deposit allocation recommendations use the first-retirement-year investment income gap after NZ Super, working income and other income. Existing allocations are retained until you choose to apply a recommendation.</p>
+            <p>Cash and Capital Preservation recommendations use the projected income gap, including when the second person retires. Existing allocations are retained until you apply a recommendation. Forced sales from unrecovered growth are shown separately: they fund otherwise unmet spending but may crystallise market losses.</p>
             <details><summary className="cursor-pointer font-semibold">First retirement year: quarterly transfers</summary>
-              <table className="w-full mt-3 text-xs"><thead><tr><th>Quarter</th><th>Required</th><th>From Income</th><th>From Capital Preservation</th><th>Spent</th><th>Shortfall</th></tr></thead><tbody>
-                {(projectionData.find(d=>d.year===yearsUntilRetirement)?.quarters || []).map(q=><tr key={q.quarter}>{[q.quarter,q.required,q.fromIncome,q.fromTerm,q.spent,q.shortfall].map((v,i)=><td className="p-2 text-right" key={i}>{i===0?v:`$${Math.round(v).toLocaleString()}`}</td>)}</tr>)}
+              <table className="w-full mt-3 text-xs"><thead><tr><th>Quarter</th><th>Required</th><th>From Income</th><th>Recovered growth</th><th>Forced growth sales</th><th>From Capital Preservation</th><th>Spent</th><th>Shortfall</th></tr></thead><tbody>
+                {(projectionData.find(d=>d.year===yearsUntilRetirement)?.quarters || []).map(q=><tr key={q.quarter}>{[q.quarter,q.required,q.fromIncome,q.fromGrowth || 0,q.forcedGrowthSale || 0,q.fromTerm,q.spent,q.shortfall].map((v,i)=><td className="p-2 text-right" key={i}>{i===0?v:`$${Math.round(v).toLocaleString()}`}</td>)}</tr>)}
               </tbody></table>
             </details>
             <details><summary className="cursor-pointer font-semibold">Annual funding and reserve replenishment</summary>
-              <table className="w-full mt-3 text-xs"><thead><tr><th>Retirement year</th><th>From Income</th><th>From reserve</th><th>Income refilled</th><th>Reserve restored</th><th>Spending shortfall</th></tr></thead><tbody>
-                {projectionData.filter(d=>d.quarters?.length).map(d=><tr key={d.year}>{[d.year-yearsUntilRetirement+1,d.quarters.reduce((a,q)=>a+q.fromIncome,0),d.quarters.reduce((a,q)=>a+q.fromTerm,0),d.incomeRefill,d.termRefill,d.shortfall].map((v,i)=><td className="p-2 text-right" key={i}>{i===0?v:`$${Math.round(v).toLocaleString()}`}</td>)}</tr>)}
+              <table className="w-full mt-3 text-xs"><thead><tr><th>Retirement year</th><th>From Income</th><th>Recovered growth</th><th>Forced growth sales</th><th>From reserve</th><th>Income refilled</th><th>Reserve restored</th><th>Spending shortfall</th></tr></thead><tbody>
+                {projectionData.filter(d=>d.quarters?.length).map(d=><tr key={d.year}>{[d.year-yearsUntilRetirement+1,d.quarters.reduce((a,q)=>a+q.fromIncome,0),d.quarters.reduce((a,q)=>a+(q.fromGrowth || 0),0),d.quarters.reduce((a,q)=>a+(q.forcedGrowthSale || 0),0),d.quarters.reduce((a,q)=>a+q.fromTerm,0),d.incomeRefill,d.termRefill,d.shortfall].map((v,i)=><td className="p-2 text-right" key={i}>{i===0?v:`$${Math.round(v).toLocaleString()}`}</td>)}</tr>)}
               </tbody></table>
             </details>
           </div> : <>
@@ -3259,7 +3259,7 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
               <div>
                 <strong>Sequence-of-returns stress test active.</strong> Steady Growth and Strategic Long Term Growth take
                 a {Math.abs(badFirstYearShockPercent)}% hit in the very first year of retirement. Watch how the strategy
-                responds. {cashflowMode === 'quarterly' ? 'Quarterly transfers still use Income Generator unless all three market buckets are below their peaks. Unrecovered growth buckets are not sold to refill Income Generator.' : 'The Annual Income Model changes the withdrawal order to Cash, Capital Preservation, Income Generator, then growth as a last resort.'}
+                responds. {cashflowMode === 'quarterly' ? 'Quarterly spending uses Income Generator, then recovered growth where needed. When cash and permissible reserves cannot cover spending, a minimum sale of unrecovered growth is recorded as a forced sale, not a routine refill; this incurs sequence risk.' : 'The Annual Income Model changes the withdrawal order to Cash, Capital Preservation, Income Generator, then growth as a last resort.'}
               </div>
             </div>
           )}

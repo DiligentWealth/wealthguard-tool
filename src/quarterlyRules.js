@@ -9,12 +9,14 @@ export function recovered(recovery,k) { return recovery[k].index >= recovery[k].
 export function allMarketsDown(recovery) { return ['income','balanced','growth'].every(k=>!recovered(recovery,k)); }
 export function investmentBucketsExhausted(state) { return ['income','balanced','growth'].every(k=>state[k] <= EPS); }
 function take(state,k,amount) { const paid=Math.min(Math.max(0,state[k]),Math.max(0,amount));state[k]-=paid;return paid; }
-function takeRecoveredGrowth(state,recovery,amount) {
-  const keys=['balanced','growth'].filter(k=>recovered(recovery,k));
-  const total=keys.reduce((a,k)=>a+state[k],0);
+function takeGrowthByWeight(state,keys,amount) {
+  const total=keys.reduce((a,k)=>a+Math.max(0,state[k]),0);
   const target=Math.min(Math.max(0,amount),total);
-  if(total>0) keys.forEach(k=>{state[k]-=target*state[k]/total;});
+  if(total>0) keys.forEach(k=>{state[k]-=target*Math.max(0,state[k])/total;});
   return target;
+}
+function takeRecoveredGrowth(state,recovery,amount) {
+  return takeGrowthByWeight(state,['balanced','growth'].filter(k=>recovered(recovery,k)),amount);
 }
 export function quarterlyLumpWithdrawal(state,recovery,amount) {
   let remaining=amount;
@@ -46,9 +48,27 @@ export function runQuarterlyYear({state,recovery,annualReturns,annualNeed,income
     let remaining=required,fromTerm=0,fromIncome=0;
     if(down) {fromTerm=take(state,'termDep',remaining);remaining-=fromTerm;}
     fromIncome=take(state,'income',remaining);remaining-=fromIncome;
+    // When Income Generator is empty or underfunded, draw the remaining
+    // quarterly spending gap from growth assets that have recovered to their
+    // previous total-return peaks. These proceeds go into Cash, not spending
+    // directly, so the monthly cash-flow audit remains consistent.
+    const fromGrowth=takeRecoveredGrowth(state,recovery,remaining);
+    remaining-=fromGrowth;
     const exhausted=investmentBucketsExhausted(state);
     if(exhausted && remaining>0) {const extra=take(state,'termDep',remaining);fromTerm+=extra;remaining-=extra;}
-    state.cash+=fromTerm+fromIncome;
+    // Genuine last resort: draw from unrecovered growth only if existing Cash
+    // plus all permitted Income / Capital Preservation transfers cannot meet
+    // this quarter's actual spending. This is a forced sale at depressed prices,
+    // not a reserve top-up or a claim that the strategy avoided sequence risk.
+    // In particular, do not treat a temporarily empty Income Generator bucket
+    // as an unfunded retirement when substantial liquid growth assets exist.
+    const forcedGrowthSale=takeGrowthByWeight(
+      state,
+      ['balanced','growth'].filter(k=>!recovered(recovery,k)),
+      Math.max(0,remaining-state.cash)
+    );
+    remaining-=forcedGrowthSale;
+    state.cash+=fromTerm+fromIncome+fromGrowth+forcedGrowthSale;
     let spent=0;
     for(let month=0;month<3;month++) {
       for(const k of Object.keys(state))state[k]*=monthly[k];
@@ -58,7 +78,7 @@ export function runQuarterlyYear({state,recovery,annualReturns,annualNeed,income
       }
       const paid=take(state,'cash',annualNeed/12);spent+=paid;actual+=paid;
     }
-    if(record)quarters.push({quarter,required,fromIncome,fromTerm,transferred:fromIncome+fromTerm,spent,shortfall:Math.max(0,required-spent) < 1e-7 ? 0 : Math.max(0,required-spent),allMarketsDown:down,investmentBucketsExhausted:exhausted,cashClosing:state.cash});
+    if(record)quarters.push({quarter,required,fromIncome,fromGrowth,forcedGrowthSale,fromTerm,transferred:fromIncome+fromGrowth+forcedGrowthSale+fromTerm,spent,shortfall:Math.max(0,required-spent) < 1e-7 ? 0 : Math.max(0,required-spent),allMarketsDown:down,investmentBucketsExhausted:exhausted,cashClosing:state.cash});
   }
   // Review annually. Rebuild Income first, then the depleted emergency reserve.
   // Income itself must have recovered before growth is sold to replenish it.
@@ -73,5 +93,5 @@ export function runQuarterlyYear({state,recovery,annualReturns,annualNeed,income
   }
   return {state,recovery,actual,shortfall:Math.max(0,annualNeed-actual) < 1e-7 ? 0 : Math.max(0,annualNeed-actual),quarters,incomeRefill,termRefill};
 }
-export const QUARTERLY_RULES_TEXT = 'Quarterly top-ups are scheduled for the 15th of the first month of each quarter, allowing time for cash distributions to settle into the portfolio. Transfer one quarter of the annual spending gap after NZ Super, working income and other income into Cash Savings, then pay spending monthly. The additional cash buffer is not extra spending. For this projection, transfers are approximated at quarter start; the exact day and distribution settlement dates are not separately modelled. Use Capital Preservation first only while Income Generator and both growth buckets are below their previous nominal net total-return peaks. Otherwise use Income Generator. If Income Generator and both growth buckets are exhausted, Capital Preservation can also fund ongoing spending. Refill Income Generator annually from recovered growth buckets only when Income Generator has recovered; then restore Capital Preservation to its initial retirement target once all three market buckets have recovered. Refill targets are fixed nominal amounts, increased by allocated new deposits. Available KiwiSaver is split equally between Income Generator and the two growth buckets; its Income share increases the Income refill target. If permitted funding and Cash run out, record a spending shortfall rather than automatically sell unrecovered growth assets.';
+export const QUARTERLY_RULES_TEXT = 'Quarterly top-ups are scheduled for the 15th of the first month of each quarter, allowing time for cash distributions to settle into the portfolio. Transfer one quarter of the annual spending gap after NZ Super, working income and other income into Cash Savings, then pay spending monthly. The additional cash buffer is not extra spending. For this projection, transfers are approximated at quarter start; the exact day and distribution settlement dates are not separately modelled. Use Capital Preservation first only while Income Generator and both growth buckets are below their previous nominal net total-return peaks. Otherwise use Income Generator, then recovered Steady Growth and Strategic Growth assets if Income Generator cannot cover the quarterly transfer. If Income Generator and both growth buckets are exhausted, Capital Preservation can also fund ongoing spending. If Cash plus permitted safe transfers cannot meet essential quarterly spending, sell only the minimum needed from unrecovered growth as an explicitly reported last resort; this incurs sequence risk. Refill Income Generator annually from recovered growth buckets only when Income Generator has recovered; then restore Capital Preservation to its initial retirement target once all three market buckets have recovered. Refill targets are fixed nominal amounts, increased by allocated new deposits. Available KiwiSaver is split equally between Income Generator and the two growth buckets; its Income share increases the Income refill target. If permitted funding and Cash run out, record a spending shortfall rather than automatically sell unrecovered growth assets.';
 
