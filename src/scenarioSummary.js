@@ -105,7 +105,7 @@ export function computeScenarioSummary(data, options = {}) {
     otherIncomeSources: d.otherIncomeSources || [],
     getSuperForYear, inflateSuper, inflationRate,
     cashflowMode: d.cashflowMode || 'annual',
-    cashMonths: recSettings.cashMonths ?? 4.5
+    cashMonths: recSettings.cashMonths ?? 4.5, tdYears: recSettings.tdYears ?? 1.5, autoFullRetirementReserves: d.autoFullRetirementReserves ?? true
   };
 
   const projectionData = runSimulation({ ...simParams, annualIncome });
