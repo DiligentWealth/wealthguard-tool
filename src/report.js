@@ -103,6 +103,13 @@ export function buildReportHTML(p,assets,options={}){
     <p>The purpose of this approach is to keep money available for nearer-term needs while allowing investments intended for later years more time to remain invested. This may reduce the need to sell longer-term investments during weaker markets, but it does not remove investment or withdrawal risk.</p>
     <p class="note">Bucket names describe the intended role of each allocation. They do not guarantee income, capital protection or investment returns. The actual risks depend on the investments held within each bucket.</p>
   `);
+  const reserveTransition=d.find(x=>x.retirementTransition)?.retirementTransition;
+  if(reserveTransition) add('Protective reserves at final retirement','Employment-to-retirement transition',`
+    <p>When the last working partner stops receiving employment income, the projection establishes Cash and Capital Preservation reserves based on the spending gap after NZ Super and other income.</p>
+    <div class="metrics">${metric('Investment-funded spending gap',money(reserveTransition.annualGap),'Annual spending gap in transition-year dollars')}${metric('Cash target',money(reserveTransition.targetCash),'For near-term withdrawals')}${metric('Capital Preservation target',money(reserveTransition.targetTerm),'For emergency reserve')}</div>
+    <p>Transferred from accessible growth investments: <strong>${money(reserveTransition.totalTransferred)}</strong>. Amount sold while below previous return peak: <strong>${money(reserveTransition.forcedSales)}</strong>. This reallocation leaves total wealth unchanged but may realise losses in weak markets. Locked KiwiSaver remains excluded.</p>
+    <p class="note">Modelled reallocation only, not a trade instruction. An adviser may disable this transition for a customised allocation.</p>
+  `);
   add('Your retirement projections','Understanding the projections',`
     <h3>Your projected investment balance · future dollars</h3>${chart(d,[{key:'Total',label:'Total investments',color:'#293A61'},{key:'accessibleTotal',label:'Available for withdrawal',color:'#3b82f6',dash:'6 3'},{key:'lockedKiwiSaver',label:'KiwiSaver not yet available',color:'#f97316',dash:'2 3'}],'Projected investment balances')}
     <h3>Your projected retirement cash flow · future dollars</h3>${chart(d.slice(0,-1),[{key:'drawdownRequired',label:'Withdrawals needed',color:'#293A61'},{key:'drawdownActual',label:'Projected withdrawals',color:'#f97316',dash:'6 3'},{key:'employmentIncome',label:'Employment income',color:'#16a34a'},{key:'superIncome',label:'NZ Super',color:'#a855f7'},{key:'otherIncome',label:'Other income',color:'#0891b2'}],'Projected annual retirement cash flow')}
