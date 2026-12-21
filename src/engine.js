@@ -40,6 +40,44 @@ export function makeKiwiSaverPools(holdings, clientAge, partnerAge, isJoint, cli
     ...(isJoint ? [{id:2, age:partnerAge, contributionYears:partnerYears, annualContribution:annualPartner}] : [])]
     .map(k => ({...k, amount:holdings.find(h => h.id === k.id)?.amount || 0, yearsUntilAccess:Math.max(0,65-k.age)}));
 }
+// Rebalance only the accessible investment pools, never locked KiwiSaver.
+// The last working partner's retirement is a distinct funding transition:
+// create near-term reserves when the household loses employment income.
+export function establishRetirementReserves(state,recovery,annualGap,cashMonths,tdYears) {
+  const starting={...state};
+  const targetCash=Math.max(0,annualGap)*(Math.max(0,cashMonths||0)/12);
+  const targetTerm=Math.max(0,annualGap)*Math.max(0,tdYears||0);
+  const moved={cashRecovered:0,cashUnrecovered:0,termRecovered:0,termUnrecovered:0};
+  const transfer=(target,key,prefix)=>{
+    let need=Math.max(0,target-state[key]);
+    for(const recoveredOnly of [true,false]) {
+      if(need<=1e-8)break;
+      const eligible=['balanced','growth'].filter(bucket=>
+        (recovery[bucket].index >= recovery[bucket].peak - 1e-8)===recoveredOnly);
+      const available=eligible.reduce((sum,bucket)=>sum+Math.max(0,state[bucket]),0);
+      const amount=Math.min(need,available);
+      if(amount<=0)continue;
+      for(const bucket of eligible) {
+        const share=Math.max(0,state[bucket])/available;
+        state[bucket]-=amount*share;
+      }
+      state[key]+=amount;
+      moved[prefix+(recoveredOnly?'Recovered':'Unrecovered')]+=amount;
+      need-=amount;
+    }
+  };
+  transfer(targetCash,'cash','cash');
+  transfer(targetTerm,'termDep','term');
+  return {
+    targetCash,targetTerm,annualGap,
+    ...moved,
+    cashBefore:starting.cash,termBefore:starting.termDep,
+    cashAfter:state.cash,termAfter:state.termDep,
+    totalTransferred:Object.values(moved).reduce((a,b)=>a+b,0),
+    forcedSales:moved.cashUnrecovered+moved.termUnrecovered
+  };
+}
+
 export function runSimulation(params) {
   const {
     totalPortfolio, allocations: rawAllocations, accumulationAllocations: rawAccumulationAllocations, returns,
@@ -56,7 +94,7 @@ export function runSimulation(params) {
     agedCareEnabled = false, agedCareStartYear = 10, agedCareAnnualCost = 0, agedCareDurationYears = 0,
     badFirstYearEnabled = false, badFirstYearShockPercent = -20,
     accumulationLumpSums = [], retirementLumpSums = [], otherIncomeSources = [],
-    getSuperForYear, inflateSuper, inflationRate = INFLATION_RATE, cashMonths, cashflowMode = 'annual'
+    getSuperForYear, inflateSuper, inflationRate = INFLATION_RATE, cashMonths, tdYears = 1.5, autoFullRetirementReserves = true, cashflowMode = 'annual'
   } = params;
 
   if (!Number.isInteger(yearsUntilRetirement) || yearsUntilRetirement < 0 || yearsUntilRetirement > 120 ||
@@ -96,6 +134,10 @@ export function runSimulation(params) {
     growth   = accessibleInitial * (allocations.growthPortfolio / 100);
   }
 
+  const fullRetirementYear=Math.max(yearsUntilClientRetirement,yearsUntilPartnerRetirement);
+  const stagedEmploymentIncome=yearsUntilClientRetirement!==yearsUntilPartnerRetirement &&
+    ((clientWorkingIncome>0 && yearsUntilClientRetirement===fullRetirementYear) ||
+     (partnerWorkingIncome>0 && yearsUntilPartnerRetirement===fullRetirementYear));
   const totalDuration = yearsUntilRetirement + projectionYears;
   let cumulativeDrawdown = 0;
   // Income bucket target — set at retirement start from the initial retirement allocation
@@ -246,6 +288,36 @@ export function runSimulation(params) {
 
     if(quarterly)releaseKiwiSaver(year);
 
+    let retirementTransition=null;
+    // Only a staggered, employed household needs the second retirement
+    // transition. The first retirement allocation and all single-person
+    // plans remain unchanged; advisers can opt out for a customised plan.
+    if(quarterly && autoFullRetirementReserves && stagedEmploymentIncome &&
+       fullRetirementYear>yearsUntilRetirement && year===fullRetirementYear) {
+      const yearsInto=year-yearsUntilRetirement;
+      const reduction=(incomeReductionEnabled && yearsInto>=incomeReductionAfterYears)
+        ? 1-incomeReductionPercent/100 : 1;
+      const costInflator=Math.pow(1+inflationRate,year);
+      const extraCare=agedCareEnabled && yearsInto>=agedCareStartYear &&
+        (agedCareDurationYears<=0 || yearsInto<agedCareStartYear+agedCareDurationYears)
+        ? agedCareAnnualCost*costInflator : 0;
+      const superBase=getSuperForYear(yearsInto);
+      const yearSuper=inflateSuper?superBase*costInflator:superBase;
+      const outsideIncome=otherIncomeForYear({
+        otherIncomeSources,accumulationLumpSums,retirementLumpSums,yearsUntilRetirement
+      },year,inflationRate);
+      const workingNow=(year<yearsUntilClientRetirement?clientWorkingIncome:0)+
+        (year<yearsUntilPartnerRetirement?partnerWorkingIncome:0);
+      const gap=Math.max(0,annualIncome*reduction*costInflator+extraCare-yearSuper-
+        outsideIncome-workingNow*costInflator);
+      const state={cash,termDep,income,balanced,growth};
+      retirementTransition=establishRetirementReserves(state,recovery,gap,cashMonths,tdYears);
+      ({cash,termDep,income,balanced,growth}=state);
+      // Targets must follow newly established reserves, so later refills
+      // restore this reserve instead of an obsolete zero-sized target.
+      termTarget=Math.max(termTarget,retirementTransition.targetTerm);
+    }
+
     // Record this year's opening state
     const entry = {
       year,
@@ -263,7 +335,8 @@ export function runSimulation(params) {
       drawdownActual:   0,
       cumulativeDrawdown: Math.round(cumulativeDrawdown),
       employmentIncome: 0,
-      superIncome: 0
+      superIncome: 0,
+      ...(retirementTransition ? {retirementTransition} : {})
     };
 
     if (year >= totalDuration) { data.push(entry); break; }

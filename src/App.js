@@ -374,6 +374,7 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
   const [mcRunning, setMcRunning] = useState(false);
 
   // --- Recommendation settings ---
+  const [autoFullRetirementReserves,setAutoFullRetirementReserves] = useState(true);
   const [recSettings, setRecSettings] = useState({
     cashMonths: 4.5,    // 3–6 months
     tdYears: 1.5,       // 1–2 years
@@ -668,7 +669,7 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
     agedCareEnabled, agedCareStartYear, agedCareAnnualCost, agedCareDurationYears,
     badFirstYearEnabled, badFirstYearShockPercent,
     accumulationLumpSums, retirementLumpSums, otherIncomeSources, getSuperForYear, inflateSuper,
-    cashMonths: recSettings.cashMonths, cashflowMode, inflationRate: inflationRate/100
+    cashMonths: recSettings.cashMonths, tdYears: recSettings.tdYears, autoFullRetirementReserves, cashflowMode, inflationRate: inflationRate/100
   }), [lockedKiwiSaver, totalPortfolio, allocations, accumulationAllocations, returns,
       accumulationReturns,
       yearsUntilRetirement, yearsUntilClientRetirement, yearsUntilPartnerRetirement,
@@ -679,7 +680,7 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
       agedCareEnabled, agedCareStartYear, agedCareAnnualCost, agedCareDurationYears,
       badFirstYearEnabled, badFirstYearShockPercent,
       accumulationLumpSums, retirementLumpSums, otherIncomeSources, getSuperForYear, inflateSuper,
-      recSettings.cashMonths, cashflowMode, inflationRate]);
+      recSettings.cashMonths, recSettings.tdYears, autoFullRetirementReserves, cashflowMode, inflationRate]);
 
   const projectionData = useMemo(
     () => runSimulation({ ...simulationParams, annualIncome }),
@@ -841,7 +842,7 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
           incomeReductionEnabled, incomeReductionAfterYears, incomeReductionPercent,
           agedCareEnabled, agedCareStartYear, agedCareAnnualCost, agedCareDurationYears,
           accumulationLumpSums, retirementLumpSums, otherIncomeSources, getSuperForYear, inflateSuper,
-          cashMonths: recSettings.cashMonths, cashflowMode, inflationRate: inflationRate/100,
+          cashMonths: recSettings.cashMonths, tdYears: recSettings.tdYears, autoFullRetirementReserves, cashflowMode, inflationRate: inflationRate/100,
           downYearThreshold: mcSettings.downYearThreshold
         };
         const n = Math.max(100, Math.min(5000, Math.round(mcSettings.numSims) || 1000));
@@ -884,7 +885,7 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
     giftingCalcEnabled, giftingYearsUntilCare, giftingAlreadyGifted, giftingThresholdCategory, giftingAssetsOverride, giftingNearLimitAnnual, giftingBothApplyingTogether, giftingFarLimitHousehold, giftingThresholds, wealthTransferEnabled, wealthTransferGrowthRate, wealthTransferStrategy, wealthTransferCustomAnnual,
     badFirstYearEnabled, badFirstYearShockPercent, legacyTarget, showTodaysDollars,
     accumulationLumpSums, retirementLumpSums, otherIncomeSources,
-    allocations, accumulationAllocations, returns, recSettings,
+    allocations, accumulationAllocations, returns, recSettings, autoFullRetirementReserves,
     accumulationReturns, volatilities, mcSettings, mcAccumulationEnabled, reportDetails
   });
 
@@ -986,6 +987,7 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
     setAccumulationAllocations(s.accumulationAllocations ?? accumulationAllocations);
     setReturns(s.returns ?? returns);
     setRecSettings(s.recSettings ?? recSettings);
+    setAutoFullRetirementReserves(s.autoFullRetirementReserves ?? true);
     // Back-compat: older scenarios have no separate accumulation returns — derive them
     // from the saved retirement returns so the projection reproduces exactly.
     setAccumulationReturns(s.accumulationReturns ?? {
@@ -2626,6 +2628,19 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
               </div>
               {cashflowMode === 'quarterly' && <p className="text-xs text-slate-500 mt-2">Allocation percentages apply to the non-KiwiSaver portfolio. The dollar amounts and chart show the projected actual split at first retirement, including any available KiwiSaver allocated equally to Income Generator and the two growth buckets.</p>}
 
+              {cashflowMode==='quarterly' && yearsUntilFullRetirement>yearsUntilRetirement &&
+                ((yearsUntilClientRetirement===yearsUntilFullRetirement && clientWorkingIncome>0) ||
+                 (yearsUntilPartnerRetirement===yearsUntilFullRetirement && partnerWorkingIncome>0)) && (
+                <div className="bg-blue-50 border border-blue-200 rounded-lg p-3 no-print text-sm">
+                  <label className="flex gap-2 items-start">
+                    <input type="checkbox" checked={autoFullRetirementReserves} onChange={e=>setAutoFullRetirementReserves(e.target.checked)} className="mt-1"/>
+                    <span><strong>Establish Cash and Capital Preservation when the final working partner retires</strong>
+                      <span className="block text-xs text-slate-600 mt-1">Targets: {recSettings.cashMonths} months Cash and {recSettings.tdYears} years Capital Preservation, based on the investment-funded income gap. Accessible growth assets fund the transfer; below-peak sales are disclosed. Untick to retain a customised allocation.</span>
+                    </span>
+                  </label>
+                </div>
+              )}
+
               {/* Recommendation settings */}
               <div className="bg-slate-50 p-4 rounded-lg border border-slate-200 no-print">
                 <h3 className="text-sm font-semibold mb-3 flex items-center gap-2">
@@ -3109,6 +3124,13 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
             ))}
           </div>
 
+          {cashflowMode==='quarterly' && projectionData.some(d=>d.retirementTransition) && <div className="mb-4 p-4 border border-blue-200 bg-blue-50 rounded-lg">
+            <h3 className="font-semibold text-blue-900 mb-1">Final employment retirement — reserve establishment</h3>
+            {projectionData.filter(d=>d.retirementTransition).map(d=><div key={d.year} className="text-sm text-slate-800">
+              <p>At year {d.year}, investment-funded spending: <strong>${Math.round(d.retirementTransition.annualGap).toLocaleString('en-NZ')}/year</strong>. Cash target: <strong>${Math.round(d.retirementTransition.targetCash).toLocaleString('en-NZ')}</strong>; Capital Preservation target: <strong>${Math.round(d.retirementTransition.targetTerm).toLocaleString('en-NZ')}</strong>.</p>
+              <p className="mt-1">Reallocated from accessible growth: <strong>${Math.round(d.retirementTransition.totalTransferred).toLocaleString('en-NZ')}</strong>, including <strong>${Math.round(d.retirementTransition.forcedSales).toLocaleString('en-NZ')}</strong> below previous return peak. No additional contribution or expense.</p>
+            </div>)}
+          </div>}
           {cashflowMode === 'quarterly' ? <div className="space-y-3 text-sm text-slate-700">
             <p>{QUARTERLY_RULES_TEXT}</p>
             <p>Cash and Capital Preservation recommendations use the projected income gap, including when the second person retires. Existing allocations are retained until you apply a recommendation. Forced sales from unrecovered growth are shown separately: they fund otherwise unmet spending but may crystallise market losses.</p>
