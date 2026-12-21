@@ -1,5 +1,5 @@
 import {newRecoveryState,runQuarterlyYear,quarterlyLumpWithdrawal} from './quarterlyRules';
-import {runSimulation,runMonteCarlo,makeKiwiSaverPools} from './engine';
+import {runSimulation,makeKiwiSaverPools} from './engine';
 
 const ZERO_RETURNS={cash:0,termDep:0,income:0,balanced:0,growth:0};
 const emptyState=()=>({cash:0,termDep:0,income:0,balanced:200000,growth:200000});
