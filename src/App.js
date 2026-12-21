@@ -361,7 +361,7 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
   const [reportBusy, setReportBusy] = useState(false);
   const [reportError, setReportError] = useState('');
   const [reportNotice, setReportNotice] = useState('');
-  const [reportDetails, setReportDetails] = useState({kind:'review',goals:'',commentary:'',adviceReference:''});
+  const [reportDetails, setReportDetails] = useState({kind:'review',goals:'',commentary:'',recommendations:'',nextSteps:'',adviceReference:''});
   const [reportBusiness, setReportBusiness] = useState(() => {
     try { const stored = JSON.parse(localStorage.getItem('wealthguard_report_business_v1') || '{}');
       return {adviserName: typeof stored.adviserName === 'string' ? stored.adviserName.slice(0,2000) : '', disclosureReference: typeof stored.disclosureReference === 'string' ? stored.disclosureReference.slice(0,2000) : ''};
@@ -908,7 +908,7 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
     setProjectionNotice('');
     setOtherIncomeSources(s.otherIncomeSources || []);
     setCashflowMode(s.cashflowMode || 'annual');
-    setReportDetails({kind:s.reportDetails?.kind === 'proposal' ? 'proposal' : 'review',goals:s.reportDetails?.goals || '',commentary:s.reportDetails?.commentary || '',adviceReference:s.reportDetails?.adviceReference || ''});
+    setReportDetails({kind:s.reportDetails?.kind === 'proposal' ? 'proposal' : 'review',goals:s.reportDetails?.goals || '',commentary:s.reportDetails?.commentary || '',recommendations:s.reportDetails?.recommendations || '',nextSteps:s.reportDetails?.nextSteps || '',adviceReference:s.reportDetails?.adviceReference || ''});
     const restoredInvestments = [...(s.currentInvestments ?? []), ...[1,2].filter(id => !(s.currentInvestments ?? []).some(i => i.id === id)).map(id => ({id,label:'',amount:0,bucket:''}))];
     const joint = (s.partnerName || '').trim() !== '';
     const clientYears = Math.max(0,(s.retirementAge ?? 65)-(s.clientAge ?? 60));
@@ -1540,6 +1540,8 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
             <details className="mt-4"><summary className="cursor-pointer text-sm font-semibold">Add report commentary (optional)</summary>
               <label className="block text-sm mt-3">Client goals<textarea aria-label="Client goals" rows="3" maxLength="2000" value={reportDetails.goals} onChange={e=>setReportDetails(d=>({...d,goals:e.target.value}))} className="w-full block border border-slate-300 rounded-md p-2 mt-1"/></label>
               <label className="block text-sm mt-3">Adviser commentary<textarea aria-label="Adviser commentary" rows="4" maxLength="2000" value={reportDetails.commentary} onChange={e=>setReportDetails(d=>({...d,commentary:e.target.value}))} className="w-full block border border-slate-300 rounded-md p-2 mt-1"/></label>
+              <label className="block text-sm mt-3">Recommendations<textarea aria-label="Recommendations" rows="3" maxLength="2000" value={reportDetails.recommendations||''} onChange={e=>setReportDetails(d=>({...d,recommendations:e.target.value}))} className="w-full block border border-slate-300 rounded-md p-2 mt-1"/></label>
+              <label className="block text-sm mt-3">Agreed next steps<textarea aria-label="Agreed next steps" rows="3" maxLength="2000" value={reportDetails.nextSteps||''} onChange={e=>setReportDetails(d=>({...d,nextSteps:e.target.value}))} className="w-full block border border-slate-300 rounded-md p-2 mt-1"/></label>
               <label className="block text-sm mt-3">Related advice document or reference (optional)<input aria-label="Advice document reference" maxLength="2000" value={reportDetails.adviceReference} onChange={e=>setReportDetails(d=>({...d,adviceReference:e.target.value}))} className="w-full block border border-slate-300 rounded-md p-2 mt-1"/></label>
               <p className="text-xs text-slate-500 mt-2">These details are saved with the scenario. Blank sections are omitted.</p>
             </details>
