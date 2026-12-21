@@ -3309,7 +3309,7 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
               <Legend wrapperStyle={{paddingTop: '10px'}}/>
               <Line isAnimationActive={false} type="monotone" dataKey="lockedKiwiSaver" name="Locked KiwiSaver" stroke="#64748b" strokeWidth={2} strokeDasharray="4 4" dot={false}/>
               <Line isAnimationActive={false} type="monotone" dataKey="Total" stroke="#17243D" strokeWidth={3} dot={false}/>
-              {overlayResult?.byAge && <Line isAnimationActive={false} type="monotone" dataKey="Previous Plan" name="Previous saved plan" stroke="#c07820" strokeDasharray="8 5" strokeWidth={3} dot={false} connectNulls={false}/>}
+              {overlayResult?.summary && overlayElapsed!==null && <Line isAnimationActive={false} type="monotone" dataKey="Previous Plan" name="Previous saved plan" stroke="#c07820" strokeDasharray="8 5" strokeWidth={3} dot={false} connectNulls={false}/>}
               <Line isAnimationActive={false} type="monotone" dataKey="Cash Savings" stroke="#eab308" strokeWidth={2} dot={false}/>
               <Line isAnimationActive={false} type="monotone" dataKey="Capital Preservation" stroke="#f97316" strokeWidth={2} dot={false}/>
               <Line isAnimationActive={false} type="monotone" dataKey="Income Generator" stroke="#22c55e" strokeWidth={2} dot={false}/>
