@@ -14,7 +14,7 @@ import { SUPER_RATES_NET_M, SUPER_RATES_GROSS, computeScenarioSummary } from './
 import { QUARTERLY_RULES_TEXT } from './quarterlyRules';
 import { buildComparison } from './comparison';
 import { HORIZONS, brandAsset } from './brand';
-import { buildReportHTML, loadReportAssets } from './report';
+import { buildReportHTML, loadReportAssets, resolveReportMonteCarlo } from './report';
 import { validateScenario } from './scenarioValidation';
 import { supabase, storageMode } from './supabaseClient';
 import { runSimulation, runMonteCarlo, normaliseAllocations, isPlanFunded, solveMaxIncome, reserveIncomeGapToday, makeKiwiSaverPools, annualKiwiSaver, retirementTimeline } from './engine';
@@ -361,7 +361,7 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
   const [reportBusy, setReportBusy] = useState(false);
   const [reportError, setReportError] = useState('');
   const [reportNotice, setReportNotice] = useState('');
-  const [reportDetails, setReportDetails] = useState({kind:'review',goals:'',commentary:'',adviceReference:''});
+  const [reportDetails, setReportDetails] = useState({kind:'review',goals:'',commentary:'',recommendations:'',nextSteps:'',adviceReference:''});
   const [reportBusiness, setReportBusiness] = useState(() => {
     try { const stored = JSON.parse(localStorage.getItem('wealthguard_report_business_v1') || '{}');
       return {adviserName: typeof stored.adviserName === 'string' ? stored.adviserName.slice(0,2000) : '', disclosureReference: typeof stored.disclosureReference === 'string' ? stored.disclosureReference.slice(0,2000) : ''};
@@ -908,7 +908,7 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
     setProjectionNotice('');
     setOtherIncomeSources(s.otherIncomeSources || []);
     setCashflowMode(s.cashflowMode || 'annual');
-    setReportDetails({kind:s.reportDetails?.kind === 'proposal' ? 'proposal' : 'review',goals:s.reportDetails?.goals || '',commentary:s.reportDetails?.commentary || '',adviceReference:s.reportDetails?.adviceReference || ''});
+    setReportDetails({kind:s.reportDetails?.kind === 'proposal' ? 'proposal' : 'review',goals:s.reportDetails?.goals || '',commentary:s.reportDetails?.commentary || '',recommendations:s.reportDetails?.recommendations || '',nextSteps:s.reportDetails?.nextSteps || '',adviceReference:s.reportDetails?.adviceReference || ''});
     const restoredInvestments = [...(s.currentInvestments ?? []), ...[1,2].filter(id => !(s.currentInvestments ?? []).some(i => i.id === id)).map(id => ({id,label:'',amount:0,bucket:''}))];
     const joint = (s.partnerName || '').trim() !== '';
     const clientYears = Math.max(0,(s.retirementAge ?? 65)-(s.clientAge ?? 60));
@@ -1169,8 +1169,14 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
         rows: projectionData.map(d=>({year:d.year,current:d.Total,
           previous:historicalAt(overlayResult.summary.projectionData,overlayElapsed+d.year)}))
       } : null,
-      mcResults: !mcRunning && mcResults?.reportSignature === reportSimulationSignature ? mcResults : null };
+      mcResults: null };
     try {
+      // Reuse results only if they match this exact report. Otherwise run a new
+      // simulation from the inputs captured above, even if the UI has never run one.
+      const reportMcParams = {...simulationParams, annualIncome, legacyTarget, volatilities,
+        mcAccumulationEnabled, downYearThreshold: mcSettings.downYearThreshold};
+      await new Promise(resolve => setTimeout(resolve, 0));
+      payload.mcResults = resolveReportMonteCarlo(mcResults, reportSimulationSignature, reportMcParams, mcSettings.numSims);
       const assets = await loadReportAssets();
       const html = buildReportHTML(payload, assets, { appendix: reportAppendix });
       // Print a downloaded document, independent of the live calculator tab.
@@ -1535,11 +1541,13 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
           </div>
           {showReportPanel && <div id="report-builder" role="region" aria-label="Branded client report" tabIndex={-1} className="no-print mt-6 p-5 bg-slate-50 border border-slate-200 rounded-lg">
             <h3 className="font-semibold text-lg text-blue-900">Branded client report</h3>
-            <p className="text-sm text-slate-600 mt-2">Includes the current scenario, five horizons, projections and assumptions. Completed Monte Carlo results are included when they match these inputs.</p>
+            <p className="text-sm text-slate-600 mt-2">Includes the current scenario, five horizons, projections and assumptions. Monte Carlo results are always included. If the current plan has not been tested, the report runs the simulation automatically.</p>
             <label className="block text-sm mt-3">Report type<select aria-label="Report type" value={reportDetails.kind} onChange={e=>setReportDetails(d=>({...d,kind:e.target.value}))} className="block border border-slate-300 rounded-md p-2 mt-1"><option value="review">Client review</option><option value="proposal">Proposed retirement strategy</option></select></label>
             <details className="mt-4"><summary className="cursor-pointer text-sm font-semibold">Add report commentary (optional)</summary>
               <label className="block text-sm mt-3">Client goals<textarea aria-label="Client goals" rows="3" maxLength="2000" value={reportDetails.goals} onChange={e=>setReportDetails(d=>({...d,goals:e.target.value}))} className="w-full block border border-slate-300 rounded-md p-2 mt-1"/></label>
               <label className="block text-sm mt-3">Adviser commentary<textarea aria-label="Adviser commentary" rows="4" maxLength="2000" value={reportDetails.commentary} onChange={e=>setReportDetails(d=>({...d,commentary:e.target.value}))} className="w-full block border border-slate-300 rounded-md p-2 mt-1"/></label>
+              <label className="block text-sm mt-3">Recommendations<textarea aria-label="Recommendations" rows="3" maxLength="2000" value={reportDetails.recommendations||''} onChange={e=>setReportDetails(d=>({...d,recommendations:e.target.value}))} className="w-full block border border-slate-300 rounded-md p-2 mt-1"/></label>
+              <label className="block text-sm mt-3">Agreed next steps<textarea aria-label="Agreed next steps" rows="3" maxLength="2000" value={reportDetails.nextSteps||''} onChange={e=>setReportDetails(d=>({...d,nextSteps:e.target.value}))} className="w-full block border border-slate-300 rounded-md p-2 mt-1"/></label>
               <label className="block text-sm mt-3">Related advice document or reference (optional)<input aria-label="Advice document reference" maxLength="2000" value={reportDetails.adviceReference} onChange={e=>setReportDetails(d=>({...d,adviceReference:e.target.value}))} className="w-full block border border-slate-300 rounded-md p-2 mt-1"/></label>
               <p className="text-xs text-slate-500 mt-2">These details are saved with the scenario. Blank sections are omitted.</p>
             </details>
@@ -3428,14 +3436,13 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
           {!mcResults && !mcRunning && (
             <>
               <div className="bg-amber-50 border border-amber-300 rounded-lg p-4 text-amber-800 text-sm no-print">
-                <strong>Run the simulation to include it in the printed report.</strong> Click <strong>Run simulation</strong> below
+                <strong>Run the simulation to see the results here.</strong> Click <strong>Run simulation</strong> below
                 to model {Math.round(mcSettings.numSims).toLocaleString()} possible market outcomes. After the first run it
                 updates automatically whenever you change a figure.
               </div>
               {/* Printed note so the section never appears as an unexplained blank */}
               <div className="hidden print:block text-sm text-slate-500 italic">
-                The Monte Carlo analysis was not run for this report. To include it, open the tool, click “Run simulation”,
-                then export to PDF.
+                No simulation results are shown in this calculator printout. The branded client report includes a Monte Carlo simulation automatically.
               </div>
             </>
           )}
