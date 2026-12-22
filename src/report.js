@@ -1,7 +1,7 @@
 import {incomeEndYear} from './otherIncome';
 import { QUARTERLY_RULES_TEXT } from './quarterlyRules';
 import { HORIZONS, brandAsset } from './brand';
-import { normaliseAllocations } from './engine';
+import { normaliseAllocations, runMonteCarlo } from './engine';
 
 export const escapeHTML = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money = n => new Intl.NumberFormat('en-NZ',{style:'currency',currency:'NZD',maximumFractionDigits:0}).format(Number(n)||0);
@@ -51,6 +51,19 @@ function shortfallHistogram(mc,yearsUntilRetirement){
 }
 function table(headers,rows){return `<table><thead><tr>${headers.map(h=>`<th>${escapeHTML(h)}</th>`).join('')}</tr></thead><tbody>${rows.map(row=>`<tr>${row.map(c=>`<td>${escapeHTML(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;}
 function metric(label,value,note=''){return `<div class="metric"><small>${escapeHTML(label)}</small><strong>${escapeHTML(value)}</strong><span>${escapeHTML(note)}</span></div>`;}
+// Always include a simulation using the same inputs as the exported report.
+export function resolveReportMonteCarlo(cached, signature, params, requestedRuns) {
+  const n = Math.max(100, Math.min(5000, Math.round(requestedRuns) || 1000));
+  if (cached?.reportSignature === signature && cached.numSims === n &&
+      Number.isFinite(cached.successRate) && cached.bands?.length === params.yearsUntilRetirement + params.projectionYears + 1 &&
+      Array.isArray(cached.depletionYears)) return cached;
+  const result = runMonteCarlo(params, n);
+  if (!Number.isFinite(result.successRate) || result.bands.length !== params.yearsUntilRetirement + params.projectionYears + 1) {
+    throw new Error('Monte Carlo results could not be calculated. Please check the plan and try again.');
+  }
+  return {...result, reportSignature: signature};
+}
+
 export function buildReportHTML(p,assets,options={}){
   const s=p.scenario,d=p.projectionData;
   const names=[s.clientName,s.partnerName].filter(n=>n?.trim()).join(' & ')||'Retirement scenario';
@@ -86,7 +99,7 @@ export function buildReportHTML(p,assets,options={}){
     <div class="metrics story-metrics">${metric('Investments today',money(p.totalPortfolio),'Including KiwiSaver')}${metric('Desired spending',money(s.annualIncome/52)+'/wk','Today’s dollars')}${metric('Estimated maximum income',maxKnown?money(p.maxSustainableIncome/52)+'/wk':'Not available','Estimate, not guaranteed income')}${metric('At first retirement',money(p.portfolioAtRetirement),'Future dollars')}${metric('Future capital additions',money(futureAdditions),'Money expected in future')}${metric('At end of plan',money(last.Total),`Future dollars · ${todayYear+last.year}`)}</div>
     <div class="callout"><strong>${p.planFunded?'On track under the modelled assumptions':'Your plan needs further review'}</strong><p>${p.planFunded?'The model meets the recorded spending, one-off payments and remaining-balance target.':`The current projection does not fully meet the recorded targets. ${firstMiss&&!preview?`The first unmet payment is modelled in ${todayYear+firstMiss.year} (${escapeHTML(ageLabel(firstMiss.year))}).`:''} Modelled cumulative spending and one-off shortfalls total ${money(p.totalShortfall)} in future dollars; this is not a lump sum needed today.`}</p></div>
     ${textBlock('Your retirement objectives',details.goals)}
-    <p class="note">This is a guide to help you plan, not a promise or a recommendation to invest. Your results may change if returns, prices, tax, fees, spending or the length of retirement differ from what we expect. ${preview?'This example uses the earlier report. Some figures are not available.':''}</p>
+    <p class="note">This report is designed to help you plan for retirement. The figures are estimates, not guarantees or a recommendation to invest. Your actual results may differ depending on investment returns, inflation, fees, tax, spending and how long you live. ${preview?'This example uses the earlier report. Some figures are not available.':''}</p>
     ${s.useGrossSuper?'<p class="note"><strong>NZ Super before tax:</strong> You may need to withdraw more from your investments once tax is taken out.</p>':''}
   `);
   const holdings=Array.isArray(s.currentInvestments)?s.currentInvestments.filter(i=>joint||i.id!==2).filter(i=>i.amount>0).map(i=>[i.id===1?people[0].name+' KiwiSaver':i.id===2?people[1].name+' KiwiSaver':i.label||'Other investment',i.amount]):null;
@@ -120,7 +133,7 @@ export function buildReportHTML(p,assets,options={}){
     <h3>First retirement year · today’s dollars</h3>${bar(firstIncome)}${lineItems(firstIncome)}
     <h3>How your income changes</h3>
     ${table(['Year / ages','Work income','NZ Super','Other income','Investment draw needed'],phaseYears.map(y=>{const x=d.find(v=>v.year===y);return [todayYear+y+' · '+ageLabel(y),...['employmentIncome','superIncome','otherIncome','drawdownRequired'].map(k=>money(preview&&y!==years?Math.round(real(x[k]||0,y)/100)*100:real(x[k]||0,y)))];}))}
-    <p class="note">All figures are shown in today’s dollars, so they reflect what money can buy now. If you earn more than you spend, we have not assumed that you invest the extra money. Large one-off expenses and any added care costs are separate from your regular spending. We also need to confirm your eligibility for NZ Super.</p>
+    <p class="note">All figures are shown in today’s dollars, so they reflect what money can buy now. If you earn more than you spend, we have not assumed that you invest the extra money. Large one-off expenses and any added care costs are separate from your regular spending. NZ Super payments are subject to eligibility.</p>
     ${preview?'<p class="note"><strong>Preview only:</strong> First-year figures come from the earlier report. Later figures are estimates read from its chart.</p>':''}
     ${s.incomeReductionEnabled?`<div class="callout"><strong>Later retirement</strong><p>Regular spending is assumed to fall by ${s.incomeReductionPercent}% after ${s.incomeReductionAfterYears} retirement years, to ${money(s.annualIncome*(1-s.incomeReductionPercent/100)/52)} per week in today’s dollars.</p></div>`:''}
   `);
@@ -171,7 +184,7 @@ export function buildReportHTML(p,assets,options={}){
     ${maxKnown?`<div class="story-bar"><span style="width:${cap(p.maxSustainableIncome/Math.max(s.annualIncome,1)*100)}%;background:#243958"></span></div><p class="note">This compares your spending goal with the most the plan estimates you could spend. It assumes steady investment returns. It does not guarantee you can safely spend that amount.</p>`:''}
     <div class="metrics">${metric('First year money falls short',firstMiss&&!preview?String(todayYear+firstMiss.year):preview?'Not confirmed':'None modelled',firstMiss&&!preview?ageLabel(firstMiss.year):'')}${metric('Investments run out',depleted&&!preview?String(todayYear+depleted.year):preview?'Not confirmed':'Not modelled',depleted&&!preview?ageLabel(depleted.year):'')}${metric('End balance target',money(s.legacyTarget),'Future dollars; $0 means no minimum entered')}</div>
     <h3>Options to explore with your adviser</h3><ul><li>Review spending and travel priorities.</li><li>Compare different retirement dates and income sources.</li><li>Test the effect of delayed or reduced future capital receipts.</li><li>Allow for investment volatility, longer retirement and care costs.</li></ul>
-    <p class="note">${p.mcResults?'See the section on changing investment returns to understand what could happen in different markets.':'This plan uses set investment returns. We have not tested how different market ups and downs could affect it.'} ${p.comparison?'See the comparison of other retirement options.':'Other retirement options have not been compared in this report.'} A test of poor investment returns in the first year: ${s.badFirstYearEnabled?'included; see assumptions':'not included'}.</p>
+    <p class="note">${p.mcResults?'The Monte Carlo section shows how your plan could perform if investment returns rise and fall over time.':'Monte Carlo results are not available in this document.'} ${p.comparison?'See the comparison of other retirement options.':'Other retirement options have not been compared in this report.'} A test of poor investment returns in the first year: ${s.badFirstYearEnabled?'included; see assumptions':'not included'}.</p>
   `);
   add('Investment return assumptions','The basis of your projection',`
     ${table(['Bucket','Return during retirement / year','Return before retirement / year'],HORIZONS.map(b=>[b.label,pct(s.returns[b.returnKey],2),['cashSavings','balancedPortfolio','growthPortfolio'].includes(b.key)?pct(s.accumulationReturns[b.key],2):'Not used']))}
@@ -207,7 +220,7 @@ export function buildReportHTML(p,assets,options={}){
   ];
   add('Other assumptions and limitations','Understanding the calculation',`${table(['Assumption','What is included'],assumptions)}
     ${!(s.legacyTarget>0)?'<p class="note">A $0 target means no minimum amount has been set to leave at the end of your plan. It does not mean we recommend spending all your money.</p>':''}
-    <h3>What to check with your adviser</h3><p>NZ Super eligibility and payments are estimates based on the information entered and the rates used in this report. Actual entitlement, tax treatment and payments will depend on your circumstances and the rules applying at the time. Care costs are planning assumptions only and this projection does not assess eligibility for government-funded care or other assistance.</p>
+    <h3>What to check with your adviser</h3><p>NZ Super payments shown are estimates and are subject to eligibility. The amount you receive and any tax you pay depend on your circumstances and the rules at the time. Care costs are planning assumptions only and this projection does not assess eligibility for government-funded care or other assistance.</p>
     `);
   add('How the projection works','Appendix · modelling methodology',`
     <h3>How payments are timed</h3>${s.cashflowMode === 'quarterly' ? `<p>${escapeHTML(QUARTERLY_RULES_TEXT)}</p><p>Annual returns are converted to effective monthly rates. Simulated annual market paths are smoothed within each year, so intrayear volatility is not separately simulated. Contributions and one-off payments occur at the start of their selected year; inflation and ages update annually. Market recovery is measured using net total-return indices rather than balances affected by withdrawals. A spending shortfall may occur while unrecovered growth assets remain invested.</p>` : '<p>The calculation operates in whole years. Contributions and one-off payments are applied at the beginning of a model year, investment returns are then applied, followed by annual spending withdrawals. Actual cash flows occur throughout the year, so actual outcomes will differ from this simplified timing.</p>'}
@@ -216,11 +229,11 @@ export function buildReportHTML(p,assets,options={}){
   const events=[...(s.accumulationLumpSums||[]).filter(e=>e.amount>0).map(e=>[e.label||'Before-retirement payment',e.type==='deposit'?'Money added':'Money withdrawn',`Year ${e.year} from today`,money(e.amount)]),...(s.retirementLumpSums||[]).filter(e=>e.amount>0).map(e=>[e.label||'Retirement payment',e.type==='deposit'?'Money added':'Money withdrawn',`Year ${e.yearFromRetirement} after first retirement`,money(e.amount)])];
   chunks(events,12).forEach((rows,i)=>add('Planned additions and withdrawals',i?'One-off payments · continued':'One-off payments',`${table(['Description','Payment','Timing','Amount'],rows)}<p class="note">We use the amounts you entered, without increasing them for inflation. The plan treats each payment as happening at the start of the chosen year. The actual date may be different. An expected inheritance, property sale or other payment is not guaranteed until the money is available.</p>`));
   if(p.mcResults){const mc=p.mcResults;add('What if investment returns vary?','Exploring uncertainty',`
-    <p class="lead">Poor returns early in retirement can have a lasting effect, particularly when money is being withdrawn at the same time.</p><p>A simulation tests many different sequences of annual returns. This is sometimes called a Monte Carlo simulation. A varying-return simulation has been included in this report.</p>
+    <p class="lead">Poor returns early in retirement can have a lasting effect, particularly when money is being withdrawn at the same time.</p><p>A Monte Carlo simulation tests your retirement plan against many different patterns of investment returns. This helps us see how your plan could hold up in good and bad markets.</p>
     <p class="note">A test of poor returns in the first retirement year is ${s.badFirstYearEnabled?`included at ${pct(s.badFirstYearShockPercent)} for Steady Growth and Strategic Long Term Growth`:"not included"}.</p>
     <div class="metrics">${metric('Scenarios meeting all targets',pct(mc.successRate*100))}${metric('Scenarios tested',Number(mc.numSims).toLocaleString('en-NZ'))}${metric('Scenarios missing at least one target',Number(mc.depletionYears.length).toLocaleString('en-NZ'))}</div>
     <p>Meeting all targets means covering the spending, one-off withdrawals and remaining-balance target in this report. Other scenarios miss at least one target; this does not necessarily mean investments are exhausted.</p>
-    <div class="callout"><strong>How to interpret the percentage</strong><p>It describes scenarios tested by the model, not a measured probability that your retirement plan will succeed. It does not guarantee an outcome. Different assumptions could produce different results.</p></div>
+    <div class="callout"><strong>How to interpret the percentage</strong><p>This is the share of tests that met all your goals. It is not a guarantee or a proven chance of success. Different assumptions could give different results.</p></div>
     <h3>Market fluctuation assumptions</h3>${table(['Bucket','Assumed annual variability'],[['Income Generator',pct(s.volatilities.incomeGenerator)],['Steady Growth',pct(s.volatilities.steadyGrowth)],['Strategic Long Term Growth',pct(s.volatilities.strategicGrowth)]])}
     <p class="note">These figures show how much investment returns can rise or fall from year to year in the tests. Market changes before retirement are ${s.mcAccumulationEnabled?'included':'not included'}. ${s.cashflowMode === 'quarterly' ? 'The quarterly model looks at whether investments have recovered from earlier losses. The annual model’s market-fall rule is not used.' : `The withdrawal-rule down-year threshold is ${pct(s.mcSettings.downYearThreshold)}.`}</p>
     <p>The model simplifies markets. Severe losses, prolonged downturns and unusual events may be understated. Cash Savings and Capital Preservation returns are held fixed for modelling; this does not guarantee their returns or protect against losses.</p>
