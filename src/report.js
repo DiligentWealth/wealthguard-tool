@@ -1,3 +1,4 @@
+import {propertyCashflows} from './propertyPlan.js';
 import {incomeEndYear} from './otherIncome';
 import { QUARTERLY_RULES_TEXT } from './quarterlyRules';
 import { HORIZONS, brandAsset } from './brand';
@@ -83,7 +84,9 @@ export function buildReportHTML(p,assets,options={}){
   const real=(v,y)=>v/Math.pow(1+(s.inflationRate??2)/100,y);
   const joint=Boolean(s.partnerName?.trim());
   const people=[{name:s.clientName||'Client',age:s.clientAge,retire:s.retirementAge,ks:p.annualKsClient},...(joint?[{name:s.partnerName,age:s.partnerAge,retire:s.partnerRetirementAge,ks:p.annualKsPartner}]:[])];
-  const eventsAll=[...(s.accumulationLumpSums||[]).map(e=>({...e,at:e.year})),...(s.retirementLumpSums||[]).map(e=>({...e,at:years+e.yearFromRetirement}))].filter(e=>e.amount>0);
+  const property=propertyCashflows(s.propertyPlan,years,last.year-years,s.accumulationLumpSums||[],s.retirementLumpSums||[]);
+  if(property.error)throw new Error(property.error);
+  const eventsAll=[...property.accumulationLumpSums.map(e=>({...e,at:e.year})),...property.retirementLumpSums.map(e=>({...e,at:years+e.yearFromRetirement}))].filter(e=>e.amount>0);
   const futureAdditions=eventsAll.filter(e=>e.type==='deposit').reduce((a,e)=>a+e.amount,0);
   const maxKnown=Number.isFinite(p.maxSustainableIncome);
   const firstMiss=d.find(x=>x.shortfall>0.01||x.lumpSumShortfall>0.01);
@@ -120,6 +123,17 @@ export function buildReportHTML(p,assets,options={}){
     ${table(['What contributes to the change','Amount'],[['Regular contributions',money(netContrib)],['KiwiSaver contributions',money(ksContrib)],['Scheduled net capital payments before retirement',money(preEvents)],['Estimated growth and other changes',money(increase-netContrib-ksContrib-preEvents)],['Projected balance at first retirement',money(p.portfolioAtRetirement)]])}
     <p class="note">These figures show the estimated dollar amounts at retirement. The growth figure is what is left after allowing for planned payments and savings; it is not a guaranteed return. Planned payments are shown before any changes or missed payments. Your home and other assets are only included if they have been entered in the plan.</p>
   `);
+  if(property.plan.enabled){
+    const home=property.plan,release=property.release,now=property.rows[0],later=property.rows[years],end=property.rows.at(-1);
+    add('Your home and property equity','An additional source of financial security',`
+      <p class="lead">Your home is shown separately from your investments. It could give you more options later in life, but you can only spend its value if you release money from it.</p>
+      <div class="metrics">${metric('Home value today',money(home.homeValue))}${metric('Mortgage owing',money(home.mortgageBalance))}${metric('Home equity today',money(now.equity))}</div>
+      ${table(['Home equity','Estimated value'],[['At first retirement',money(later.remainingEquity)],['At end of plan',money(end.remainingEquity)],['Annual home price growth',home.growthRate+'%']])}
+      ${property.rows.every(row=>row.equity>=0&&row.remainingEquity>=0)?chart(property.rows,[{key:'equity',label:'Without downsizing',color:'#526D91'},{key:'remainingEquity',label:'With selected plan',color:'#72A8B0'}],'Estimated home equity',todayYear):''}
+      ${release?`<h3>Possible downsizing in ${todayYear+release.year}</h3>${table(['Estimated sale and purchase','Amount'],[['Home sale price',money(release.home)],['Pay off mortgage',money(release.mortgage)],['Money kept for your next home',money(release.retained)],['Selling and moving costs',money(release.costs)],['Net money added to investments',money(release.amount)]])}<p>${release.amount>0?'The retirement projection includes this money as a one-off investment addition.':'These assumptions do not leave any money to invest, so no sale is modelled.'}</p>`:'<p>No sale or equity release is included in your retirement income. Your home remains a separate asset.</p>'}
+      <p class="note">Future values are shown in future dollars. Home prices can rise or fall. The mortgage balance stays the same until the selected repayment year. Mortgage repayments must be included in your spending separately. This is a downsizing estimate, not a reverse mortgage or a guaranteed sale price.</p>
+    `);
+  }
   const milestones=[...people.flatMap(x=>[{at:Math.max(0,x.retire-x.age),label:x.name+' retires',note:'Age '+x.retire},{at:Math.max(0,65-x.age),label:x.name+(x.age>65?' is over 65':' reaches 65'),note:'Assumed KiwiSaver access; NZ Super subject to eligibility'}]),...eventsAll.map(e=>({at:e.at,label:e.label||'One-off payment',note:(e.type==='deposit'?'Assumed addition: ':'Planned withdrawal: ')+money(e.amount)})),...(s.incomeReductionEnabled?[{at:years+s.incomeReductionAfterYears,label:'Planned lifestyle spending reduces',note:s.incomeReductionPercent+'% reduction in regular spending'}]:[]),{at:last.year,label:'End of planning horizon',note:ageLabel(last.year)}].filter(x=>x.at<=last.year).sort((a,b)=>a.at-b.at);
   chunks(milestones,11).forEach((group,i)=>add('Your retirement journey',i?'Life events · continued':'Your goals and milestones',`
     <p class="lead">The timing of retirement, income changes and major spending matters as much as the amount invested.</p>
@@ -212,7 +226,7 @@ export function buildReportHTML(p,assets,options={}){
     ['KiwiSaver at access',s.cashflowMode === 'quarterly' ? 'Each person’s available KiwiSaver is split equally between Income Generator, Steady Growth and Strategic Long Term Growth. None is allocated directly to Cash or Capital Preservation.' : 'Released KiwiSaver follows the selected allocation weights.'],
     ['KiwiSaver contributions',`${money(p.annualKsClient)} client; ${money(p.annualKsPartner)} partner a year. Each stops at that person’s retirement in this projection.`],
     ['KiwiSaver access','Assumed at each person’s age 65. Actual eligibility and restrictions need to be confirmed.'],
-    ['NZ Super',`${s.useGrossSuper?'Gross':'After-tax M tax-code'} rates dated 1 April 2026; ${s.inflateSuper?`future increases assumed at ${s.inflationRate ?? 2}% a year`:'payments held fixed'}. Client ${s.clientSuperIneligible?'excluded':'assumed eligible from 65'}; partner ${s.partnerSuperIneligible?'excluded':'assumed eligible from 65 if joint'}.`],
+    ['NZ Super',`${s.useGrossSuper?'Gross':'After-tax M tax-code'} rates dated 1 April 2026; ${s.inflateSuper?`future increases modelled at ${s.inflationRate ?? 2}% a year; actual NZ Super also reflects wage growth`:'payments held fixed'}. Client ${s.clientSuperIneligible?'excluded':'assumed eligible from 65'}; partner ${s.partnerSuperIneligible?'excluded':'assumed eligible from 65 if joint'}.`],
     ['Spending reduction',s.incomeReductionEnabled?`${s.incomeReductionPercent}% after ${s.incomeReductionAfterYears} years from first retirement.`:'No reduction included.'],
     ['Additional care costs',s.agedCareEnabled?`${money(s.agedCareAnnualCost)} a year in today’s dollars, from year ${s.agedCareStartYear} after first retirement, ${s.agedCareDurationYears?`for ${s.agedCareDurationYears} years`:'ongoing'}.`:'No additional care-cost provision included.'],
     ['First-year market stress',s.badFirstYearEnabled?`${pct(s.badFirstYearShockPercent)} return applied to Steady Growth and Strategic Long Term Growth in the first retirement year.`:'Not included.'],
@@ -256,6 +270,7 @@ export function buildReportHTML(p,assets,options={}){
     const comparisonEvents=cols.flatMap(x=>[
       ...(x.data?.accumulationLumpSums||[]).filter(e=>e.amount>0).map(e=>[x.label,e.label||'Before-retirement payment',e.type==='deposit'?'Money added':'Money withdrawn',`Year ${e.year} from today`,money(e.amount)]),
       ...(x.data?.retirementLumpSums||[]).filter(e=>e.amount>0).map(e=>[x.label,e.label||'Retirement payment',e.type==='deposit'?'Money added':'Money withdrawn',`Year ${x.summary.yearsUntilRetirement+e.yearFromRetirement} from today`,money(e.amount)]),
+      ...(x.summary.propertyModel?.release?.amount>0?[[x.label,'Net proceeds from downsizing','Money added',`Year ${x.summary.propertyModel.release.year} from today`,money(x.summary.propertyModel.release.amount)]]:[]),
       ...(x.data?.contributionAmount>0&&x.summary.yearsUntilRetirement>0?[[x.label,'Regular contributions','Money added',`Before first retirement (year ${x.summary.yearsUntilRetirement})`,`${money(x.data.contributionAmount)} / ${x.data.contributionFrequency||'annual'}`]]:[])
     ]);
     add('Comparing your retirement options','Scenario comparison',`<p>Each column uses its own saved inputs. Its spending target includes NZ Super; investment withdrawals cover the remaining shortfall. The main report and quarterly transfer table use the current calculator inputs.</p><p>All scenarios end ${c.endYears} years from today, at age ${c.finalAge} for Scenario A’s younger client${cols[0].summary.partnerName?'':' (or the client if single)'}. Earlier retirement generally means fewer contribution years and more withdrawal years.</p>

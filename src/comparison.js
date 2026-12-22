@@ -5,6 +5,7 @@ const groups = [
  ['Spending target',['annualIncome']],
  ['Inflation assumption',['inflationRate']],
  ['Current investments',['cash','termDeposits','currentInvestments']],
+ ['Home and property equity',['propertyPlan']],
  ['Investment allocations',['allocations','accumulationAllocations']],
  ['Net investment returns',['returns','accumulationReturns']],
  ['Regular contributions',['contributionAmount','contributionFrequency']],
@@ -22,6 +23,7 @@ const groups = [
 function comparisonInputs(s) {
   const returns=s.returns??{cashSavings:0.25,capitalPreservation:4,incomeGenerator:5,steadyGrowth:5.5,strategicGrowth:7.5};
   return {
+    propertyPlan:s.propertyPlan?.enabled?s.propertyPlan:null,
     otherIncomeSources:(s.otherIncomeSources||[]).map(({amount,frequency,startYear,endYear,inflate,endWithDeposit})=>({amount,frequency,startYear,endYear:endYear??null,inflate:!!inflate,endWithDeposit:endWithDeposit||''})),
     annualIncome:s.annualIncome??0,inflationRate:s.inflationRate??2,cash:s.cash??0,termDeposits:s.termDeposits??0,
     currentInvestments:(s.currentInvestments||[]).filter(x=>x.amount>0).map(x=>({kiwiSaverMember:x.id===1?'client':x.id===2?'partner':null,amount:x.amount})).sort((a,b)=>stable(a).localeCompare(stable(b))),

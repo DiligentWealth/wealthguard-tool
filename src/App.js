@@ -1,4 +1,5 @@
 import {CalculatorViewSwitch, GuidedControls, GuidedFooter, GuidedOptional, GuidedReview} from './GuidedSetup';
+import {DEFAULT_PROPERTY_PLAN, propertyCashflows} from './propertyPlan';
 import OtherIncomeEditor from './OtherIncomeEditor';
 import {otherIncomeForYear} from './otherIncome';
 import ProjectionExplorer from './ProjectionExplorer';
@@ -40,6 +41,7 @@ const DEFAULT_VOLATILITIES = {
 const NAV_SECTIONS = [
   { id: 'sec-client',      label: 'Client Info' },
   { id: 'sec-investments', label: 'Investments' },
+  { id: 'sec-property', label: 'Home Equity' },
   { id: 'sec-planning',    label: 'Planning' },
   { id: 'sec-allocations', label: 'Allocations' },
   { id: 'sec-returns',     label: 'Returns' },
@@ -247,6 +249,7 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
     { id: 1, label: '', amount: 0, bucket: '' },
     { id: 2, label: '', amount: 0, bucket: '' }
   ]);
+  const [propertyPlan, setPropertyPlan] = useState({...DEFAULT_PROPERTY_PLAN});
   const [cash, setCash]                 = useState(0);
   const [termDeposits, setTermDeposits] = useState(0);
   const [cashBucket, setCashBucket] = useState('');
@@ -657,6 +660,7 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
   const lockedKiwiSaver = useMemo(() => makeKiwiSaverPools(currentInvestments, clientAge, partnerAge, isJoint,
     yearsUntilClientRetirement, yearsUntilPartnerRetirement, annualKsClient, annualKsPartner),
     [currentInvestments, clientAge, partnerAge, isJoint, yearsUntilClientRetirement, yearsUntilPartnerRetirement, annualKsClient, annualKsPartner]);
+  const propertyModel = useMemo(()=>propertyCashflows(propertyPlan,yearsUntilRetirement,projectionYears,accumulationLumpSums,retirementLumpSums),[propertyPlan,yearsUntilRetirement,projectionYears,accumulationLumpSums,retirementLumpSums]);
   const simulationParams = useMemo(() => ({
     lockedKiwiSaver,
     clientWorkingIncome, partnerWorkingIncome: isJoint ? partnerWorkingIncome : 0,
@@ -668,7 +672,7 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
     incomeReductionEnabled, incomeReductionAfterYears, incomeReductionPercent,
     agedCareEnabled, agedCareStartYear, agedCareAnnualCost, agedCareDurationYears,
     badFirstYearEnabled, badFirstYearShockPercent,
-    accumulationLumpSums, retirementLumpSums, otherIncomeSources, getSuperForYear, inflateSuper,
+    accumulationLumpSums:propertyModel.accumulationLumpSums, retirementLumpSums:propertyModel.retirementLumpSums, otherIncomeSources, getSuperForYear, inflateSuper,
     cashMonths: recSettings.cashMonths, tdYears: recSettings.tdYears, autoFullRetirementReserves, cashflowMode, inflationRate: inflationRate/100
   }), [lockedKiwiSaver, totalPortfolio, allocations, accumulationAllocations, returns,
       accumulationReturns,
@@ -679,7 +683,7 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
       incomeReductionEnabled, incomeReductionAfterYears, incomeReductionPercent,
       agedCareEnabled, agedCareStartYear, agedCareAnnualCost, agedCareDurationYears,
       badFirstYearEnabled, badFirstYearShockPercent,
-      accumulationLumpSums, retirementLumpSums, otherIncomeSources, getSuperForYear, inflateSuper,
+      propertyModel, otherIncomeSources, getSuperForYear, inflateSuper,
       recSettings.cashMonths, recSettings.tdYears, autoFullRetirementReserves, cashflowMode, inflationRate]);
 
   const projectionData = useMemo(
@@ -713,7 +717,7 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
 
   const accessibleAtRetirement = projectionData.find(d => d.year === yearsUntilRetirement)?.accessibleTotal ?? totalPortfolio;
   const invalidLumpTiming = accumulationLumpSums.some(ls => ls.amount > 0 && (!Number.isInteger(ls.year) || ls.year < 0 || ls.year >= yearsUntilRetirement)) || retirementLumpSums.some(ls => ls.amount > 0 && (!Number.isInteger(ls.yearFromRetirement) || ls.yearFromRetirement < 0 || ls.yearFromRetirement >= projectionYears));
-  const planFunded = !invalidLumpTiming && isPlanFunded(projectionData, legacyTarget);
+  const planFunded = !propertyModel.error && !invalidLumpTiming && isPlanFunded(projectionData, legacyTarget);
   const totalShortfall = projectionData.reduce((sum,d) => sum + d.shortfall + d.lumpSumShortfall, 0);
   // --- Allocation dollar values ---
   // Retirement allocation is shown as at the start of retirement (future value)
@@ -832,19 +836,7 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
     setMcRunning(true);
     setTimeout(() => {
       try {
-        const params = {
-          lockedKiwiSaver, legacyTarget, badFirstYearEnabled, badFirstYearShockPercent,
-          totalPortfolio, allocations, accumulationAllocations, returns, volatilities,
-          accumulationReturns, mcAccumulationEnabled,
-          yearsUntilRetirement, yearsUntilClientRetirement, yearsUntilPartnerRetirement,
-          projectionYears, annualContribution, annualIncome, clientWorkingIncome, partnerWorkingIncome: isJoint ? partnerWorkingIncome : 0,
-          annualKsClient, annualKsPartner,
-          incomeReductionEnabled, incomeReductionAfterYears, incomeReductionPercent,
-          agedCareEnabled, agedCareStartYear, agedCareAnnualCost, agedCareDurationYears,
-          accumulationLumpSums, retirementLumpSums, otherIncomeSources, getSuperForYear, inflateSuper,
-          cashMonths: recSettings.cashMonths, tdYears: recSettings.tdYears, autoFullRetirementReserves, cashflowMode, inflationRate: inflationRate/100,
-          downYearThreshold: mcSettings.downYearThreshold
-        };
+        const params = {...simulationParams,annualIncome,legacyTarget,volatilities,mcAccumulationEnabled,downYearThreshold:mcSettings.downYearThreshold};
         const n = Math.max(100, Math.min(5000, Math.round(mcSettings.numSims) || 1000));
         const res = runMonteCarlo(params, n);
 
@@ -876,7 +868,7 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
   const snapshot = () => ({
     cashflowMode, clientName, partnerName, clientAge, partnerAge, retirementAge, partnerRetirementAge,
     livingSituation, useGrossSuper, inflateSuper, inflationRate, reviewDate, priorScenarioId, clientSuperIneligible, partnerSuperIneligible,
-    currentInvestments, cash, termDeposits, cashBucket, termDepositsBucket,
+    currentInvestments, cash, termDeposits, cashBucket, termDepositsBucket, propertyPlan,
     projectionYears, annualIncome, contributionAmount, contributionFrequency, clientWorkingIncome, partnerWorkingIncome,
     ksEnabled, clientSalary, partnerSalary, clientEsctRate, partnerEsctRate,
     clientKsRate, clientKsEmployer, partnerKsRate, partnerKsEmployer,
@@ -951,6 +943,7 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
     setPartnerSuperIneligible(s.partnerSuperIneligible ?? false);
     setCurrentInvestments(restoredInvestments);
     setCash(s.cash ?? 0);
+    setPropertyPlan({...DEFAULT_PROPERTY_PLAN,...s.propertyPlan});
     setTermDeposits(s.termDeposits ?? 0);
     setCashBucket(s.cashBucket ?? '');
     setTermDepositsBucket(s.termDepositsBucket ?? '');
@@ -1063,7 +1056,7 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
       restore(draft);
       setOverlayScenarioId(previous.id);
       setNewScenarioName(`${[draft.clientName,draft.partnerName].filter(Boolean).join(' & ') || 'Client'} - Review - ${reviewDate}`);
-      setReviewNotice('Review created from the original saved plan. Update all current balances to verified values before relying on the new projection. Prior transaction events have been shifted or excluded according to the review date.');
+      setReviewNotice('Review created from the original saved plan. Update all current balances, home values and mortgages to verified values before relying on the new projection. Prior transaction events have been shifted or excluded according to the review date.');
       setProjectionReference(null);
       setShowScenariosPanel(false);
       setGuidedStep('assets');
@@ -1313,7 +1306,7 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
   // RENDER
   // =============================================================================
 
-  const guidedContext = {investmentIncomeNeeded:projectionData.some(row=>row.drawdownRequired>0),firstYearDrawdown,firstYearOtherIncomeToday,yearsUntilRetirement,totalShortfall,planFunded,invalidLumpTiming,finalBalance:projectionData[projectionData.length-1]?.Total || 0};
+  const guidedContext = {investmentIncomeNeeded:projectionData.some(row=>row.drawdownRequired>0),firstYearDrawdown,firstYearOtherIncomeToday,yearsUntilRetirement,totalShortfall,planFunded,invalidLumpTiming:invalidLumpTiming||Boolean(propertyModel.error),finalBalance:projectionData[projectionData.length-1]?.Total || 0};
   const setCalculatorView = value => {
     setGuided(value);
     try {const url=new URL(window.location.href);url.searchParams.set('view',value?'guided':'full');window.history.replaceState(null,'',url);} catch {}
@@ -1732,7 +1725,7 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
               </label>
               <label className="flex items-center gap-2 cursor-pointer">
                 <input type="checkbox" checked={inflateSuper} onChange={(e) => setInflateSuper(e.target.checked)}/>
-                Inflate super at the scenario rate ({inflationRate}% p.a.)
+                Increase NZ Super with assumed inflation ({inflationRate}% p.a.)
               </label>
               <span className="text-slate-500 text-xs">
                 Rates effective 1 April 2026 • {useGrossSuper ? 'Gross' : 'Net (M tax code)'}
@@ -1918,6 +1911,31 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
           </div>
         )}
 
+        <div data-guided-step="assets" hidden={guided && guidedStep !== 'assets'} id="sec-property" className="bg-white rounded-lg shadow-lg p-6 mb-6 no-print nav-anchor">
+          <h2 className="text-xl font-bold text-slate-800 mb-2">Home &amp; Property Equity</h2>
+          <label className="flex items-center gap-2 text-sm font-semibold mb-2"><input type="checkbox" checked={propertyPlan.enabled} onChange={e=>setPropertyPlan(p=>({...p,enabled:e.target.checked}))}/> Include home equity in the plan</label>
+          <p className="text-sm text-slate-600 mb-4">See how much your home could be worth later in life. Your home is kept separate from your retirement investments unless you choose to sell and release money.</p>
+          {propertyPlan.enabled && <>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {[['homeValue','Current home value'],['mortgageBalance','Mortgage still owing']].map(([key,label])=><label key={key} className="block text-sm font-medium">{label}<MoneyInput value={propertyPlan[key]} onChange={v=>setPropertyPlan(p=>({...p,[key]:v}))} className="w-full mt-1 px-3 py-2 border border-slate-300 rounded-md"/></label>)}
+              <label className="block text-sm font-medium">Annual property growth (%)<input type="number" min="-20" max="20" step="0.25" value={propertyPlan.growthRate} onChange={e=>setPropertyPlan(p=>({...p,growthRate:Number(e.target.value)}))} className="w-full mt-1 p-2 border rounded-md"/></label>
+              <label className="block text-sm font-medium">Mortgage fully repaid (years from today, optional)<input type="number" min="1" max="240" placeholder="Leave blank to keep mortgage unchanged" value={propertyPlan.mortgagePaidYear??''} onChange={e=>setPropertyPlan(p=>({...p,mortgagePaidYear:e.target.value===''?null:Number(e.target.value)}))} className="w-full mt-1 p-2 border rounded-md"/></label>
+            </div>
+            <p className="text-sm text-slate-600 mt-2">We keep the mortgage balance unchanged until your chosen repayment year. Include any mortgage repayments in your existing spending budget.</p>
+            <div className="mt-5 p-4 border rounded-lg bg-slate-50">
+              <label className="flex gap-2 items-center font-semibold"><input type="checkbox" checked={propertyPlan.releaseEnabled} onChange={e=>setPropertyPlan(p=>({...p,releaseEnabled:e.target.checked}))}/> Model a future downsizing / equity release</label>
+              {propertyPlan.releaseEnabled&&<><div className="grid grid-cols-1 md:grid-cols-3 gap-3 mt-3">
+              {[['releaseYear','Years from today',0,Math.max(0,yearsUntilRetirement+projectionYears-1),1],['retainPct','Equity kept for next home (%)',0,100,1],['saleCostPct','Selling / moving costs (% of sale price)',0,100,0.25]].map(([key,label,min,max,step])=><label className="text-sm font-medium" key={key}>{label}<input type="number" min={min} max={max} step={step} value={propertyPlan[key]} onChange={e=>setPropertyPlan(p=>({...p,[key]:Number(e.target.value)}))} className="w-full mt-1 p-2 border rounded-md"/></label>)}
+              </div><p className="text-sm text-slate-600 mt-3">Only the money left after paying off the mortgage, buying the next home and paying selling costs is added to your investments. Do not enter it again as a one-off payment. This models a sale, not a reverse mortgage or loan.</p>
+              {propertyModel.release&&<p className="mt-3 font-semibold text-teal-800">Estimated net amount added to investments: ${Math.round(propertyModel.release.amount).toLocaleString('en-NZ')} in year {propertyModel.release.year} from today.</p>}
+              {propertyModel.release?.amount===0&&<p className="text-sm text-amber-800">No money is available to release with these settings. No sale or investment deposit is modelled.</p>}</>}
+            </div>
+            {propertyModel.error?<p role="alert" className="text-red-700 font-semibold mt-3">{propertyModel.error}</p>:<><div className="grid grid-cols-1 md:grid-cols-3 gap-3 mt-4">
+              {[['Equity today',0],['Equity at first retirement',yearsUntilRetirement],['Equity at end of plan',yearsUntilRetirement+projectionYears]].map(([label,year])=><div key={label} className="p-3 bg-slate-50 rounded border"><p className="text-sm text-slate-600">{label}</p><strong className="text-lg">${Math.round((label==='Equity today'?propertyModel.rows[year]?.equity:propertyModel.rows[year]?.remainingEquity)??0).toLocaleString('en-NZ')}</strong></div>)}
+              </div><div className="h-60 mt-4"><ResponsiveContainer width="100%" height="100%"><LineChart data={propertyModel.rows}><CartesianGrid strokeDasharray="3 3"/><XAxis dataKey="year" label={{value:'Years from today',position:'insideBottom',offset:-2}}/><YAxis tickFormatter={v=>'$'+Math.round(v/1000)+'k'}/><Tooltip formatter={v=>'$'+Math.round(v).toLocaleString('en-NZ')}/><Legend verticalAlign="top"/><Line type="linear" dataKey="equity" name="Without downsizing" stroke="#64748b" strokeDasharray="4 4" dot={false}/><Line type="linear" dataKey="remainingEquity" name="With selected plan" stroke="#0f766e" dot={false}/></LineChart></ResponsiveContainer></div><p className="text-sm text-slate-600">Future dollar values, not adjusted for inflation. Home prices can rise or fall. Release proceeds are estimates, not guaranteed.</p></>}
+          </>}
+        </div>
+
         {/* =============== RETIREMENT PLANNING =============== */}
         <div data-guided-step="income" hidden={guided && guidedStep !== 'income'} id="sec-planning" className="bg-white rounded-lg shadow-lg p-6 mb-6 no-print nav-anchor">
           <h2 className="text-xl font-bold text-slate-800 mb-4">Retirement Planning</h2>
@@ -1925,7 +1943,7 @@ function WealthGuardCalculator({reportUserId, initialGuided, onNewScenario}) {
              <label htmlFor="scenario-inflation" className="font-semibold">Annual inflation assumption (%)</label>
              <input id="scenario-inflation" type="number" min="0" max="5" step="0.25" value={inflationRate}
                onChange={e=>setInflationRate(Math.max(0,Math.min(5,Number(e.target.value))))} className="w-24 border border-slate-300 rounded-md p-2"/>
-             <span className="text-xs text-slate-500">Applies to spending, enabled NZ Super inflation, working income, other income with inflation enabled, and real-value charts. Default 2%.</span>
+             <span className="text-xs text-slate-500">Applies to spending, working income, real-value charts, and NZ Super or other income when their inflation option is enabled. Actual NZ Super rates also reflect wage growth. Default 2%.</span>
            </div>
           <GuidedOptional guided={guided} title="Other retirement income: rent, pensions and other sources" defaultExpanded={otherIncomeSources.length > 0} hidden={false}><OtherIncomeEditor sources={otherIncomeSources} onChange={setOtherIncomeSources} settings={{yearsUntilRetirement,accumulationLumpSums,retirementLumpSums}} clientAge={clientAge} partnerAge={partnerAge} isJoint={isJoint}/></GuidedOptional>
 

@@ -1,3 +1,4 @@
+import {propertyCashflows} from './propertyPlan.js';
 import {otherIncomeForYear} from './otherIncome.js';
 import { runSimulation, solveMaxIncome, makeKiwiSaverPools, annualKiwiSaver, retirementTimeline, isPlanFunded } from './engine.js';
 export const SUPER_RATES_NET_M = {
@@ -85,6 +86,8 @@ export function computeScenarioSummary(data, options = {}) {
   const partnerWorkingIncome = isJoint ? (d.partnerWorkingIncome ?? 0) : 0;
   const legacyTarget = Math.max(0, d.legacyTarget || 0);
 
+  const propertyModel=propertyCashflows(d.propertyPlan,yearsUntilRetirement,projectionYears,d.accumulationLumpSums||[],d.retirementLumpSums||[]);
+  if(propertyModel.error) throw new Error(propertyModel.error);
   const simParams = {
     lockedKiwiSaver: makeKiwiSaverPools(currentInvestments, clientAge, partnerAge, isJoint, yearsUntilClientRetirement, yearsUntilPartnerRetirement, annualKsClient, annualKsPartner),
     totalPortfolio, allocations, accumulationAllocations, returns, accumulationReturns,
@@ -100,8 +103,8 @@ export function computeScenarioSummary(data, options = {}) {
     agedCareDurationYears: d.agedCareDurationYears ?? 0,
     badFirstYearEnabled: d.badFirstYearEnabled ?? false,
     badFirstYearShockPercent: d.badFirstYearShockPercent ?? -20,
-    accumulationLumpSums: d.accumulationLumpSums ?? [],
-    retirementLumpSums: d.retirementLumpSums ?? [],
+    accumulationLumpSums: propertyModel.accumulationLumpSums,
+    retirementLumpSums: propertyModel.retirementLumpSums,
     otherIncomeSources: d.otherIncomeSources || [],
     getSuperForYear, inflateSuper, inflationRate,
     cashflowMode: d.cashflowMode || 'annual',
@@ -118,6 +121,7 @@ export function computeScenarioSummary(data, options = {}) {
   const maxSustainableIncome = options.calculateIncomeCeiling === false ? null : solveMaxIncome(simParams, legacyTarget);
 
   return {
+    propertyModel,
     cashflowMode: d.cashflowMode || 'annual',
     clientName: d.clientName || '', partnerName: d.partnerName || '',
     clientAge, partnerAge, retirementAge, partnerRetirementAge, yearsUntilRetirement, yearsUntilFullRetirement, projectionYears,

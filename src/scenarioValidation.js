@@ -1,3 +1,4 @@
+import {propertyCashflows} from './propertyPlan.js';
 import {incomeEndYear} from './otherIncome.js';
 import {retirementTimeline} from './engine.js';
 // Reject malformed backups before they reach React or the cash-flow engines.
@@ -69,6 +70,9 @@ export function validateScenario(s) {
   const clientYears=Math.max(0,(s.retirementAge??65)-(s.clientAge??60));
   const partnerYears=Math.max(0,(s.partnerRetirementAge??((s.partnerAge??60)+clientYears))-(s.partnerAge??60));
   const yearsUntilRetirement=retirementTimeline(clientYears,partnerYears,!!s.partnerName?.trim()).first;
+  if(s.propertyPlan!=null && (typeof s.propertyPlan!=='object'||Array.isArray(s.propertyPlan)||typeof s.propertyPlan.enabled!=='boolean')) throw new Error('Invalid home equity plan.');
+  const property=propertyCashflows(s.propertyPlan,yearsUntilRetirement,s.projectionYears??30);
+  if(property.error) throw new Error(property.error);
   for (const source of s.otherIncomeSources||[]) {
     if (!source || typeof source!=='object' || Array.isArray(source)) throw new Error('Invalid other income entry.');
     numeric(source.id,'other income ID',0,Number.MAX_SAFE_INTEGER,true);

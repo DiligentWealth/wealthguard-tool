@@ -56,6 +56,7 @@ export function createReviewDraft(saved,reviewDate) {
     clientAge:Math.min(120,(previous.clientAge??60)+years),
     partnerAge:Math.min(120,(previous.partnerAge??60)+years),
     projectionYears:Math.max(1,(previous.projectionYears??30)+firstRetirement-years-newFirstRetirement),
+    propertyPlan:previous.propertyPlan?{...previous.propertyPlan, releaseEnabled:previous.propertyPlan.releaseEnabled&&previous.propertyPlan.releaseYear>=elapsed, releaseYear:Math.max(0,Math.ceil((previous.propertyPlan.releaseYear??10)-elapsed)), mortgagePaidYear:previous.propertyPlan.mortgagePaidYear==null||previous.propertyPlan.mortgagePaidYear<elapsed?null:Math.max(1,Math.ceil(previous.propertyPlan.mortgagePaidYear-elapsed))}:undefined,
     accumulationLumpSums:futureAccumulation,
     retirementLumpSums:newRetirementEvents,
     reviewDate,
